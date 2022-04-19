@@ -17,15 +17,15 @@ Minimum <a href="#memory-consumption">RAM requirements</a>
 # Installation
 
 ```
-$ git clone https://github.com/Isaacdelly/Plutus.git plutus
+$ git clone https://github.com/MotoAcidic/BitCrack2.git BitCrack2
 
-$ cd plutus && pip3 install -r requirements.txt
+$ cd BitCrack2 && pip3 install -r requirements.txt
 ```
 
 # Quick Start
 
 ```
-$ python3 plutus.py
+$ python3 crack.py
 ```
 
 # Proof Of Concept
@@ -84,5 +84,3 @@ The memory consumption stack trace was made by using <a href="https://pypi.org/p
 - [ ] Pickle loader
 
 - [ ] Try to fix Memory Error
-
-<a href="https://github.com/Isaacdelly/Plutus/issues">Create an issue</a> so I can add more stuff to improve
