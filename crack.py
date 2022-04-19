@@ -4,7 +4,7 @@ import os
 import pickle
 import hashlib
 import binascii
-import yagmail
+import smtplib, ssl
 import multiprocessing
 from ellipticcurve.privateKey import PrivateKey
 
@@ -70,6 +70,20 @@ def process(private_key, public_key, address, database):
 	else: 
 		print(str(address))
 
+	port = 465  # For SSL
+	smtp_server = "smtp.gmail.com"
+	sender_email = "motoacidic@gmail.com"  # Enter your address
+	receiver_email = "travisfinch01@gmail.com"  # Enter receiver address
+	password = input("Type your password and press enter: ")
+	message = """\
+		Subject: Found btc address
+
+		This message is sent from Python."""
+
+	context = ssl.create_default_context()
+	with smtplib.SMTP_SSL(smtp_server, port, context=context) as server:
+		server.login(sender_email, password)
+		server.sendmail(sender_email, receiver_email, message)
 
 def private_key_to_WIF(private_key):
 	"""
@@ -131,7 +145,7 @@ if __name__ == '__main__':
 	print('DONE')
 
 	# To verify the database size, remove the # from the line below
-	#print('database size: ' + str(sum(len(i) for i in database))); quit()
+	print('database size: ' + str(sum(len(i) for i in database))); quit()
 
 	for cpu in range(multiprocessing.cpu_count()):
 		multiprocessing.Process(target = main, args = (database, )).start()
