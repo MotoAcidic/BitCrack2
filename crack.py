@@ -4,9 +4,13 @@ import os
 import pickle
 import hashlib
 import binascii
-import smtplib, ssl
+import email, smtplib, ssl
 import multiprocessing
 from ellipticcurve.privateKey import PrivateKey
+from email import encoders
+from email.mime.base import MIMEBase
+from email.mime.multipart import MIMEMultipart
+from email.mime.text import MIMEText
 
 DATABASE = r'database/MAR_23_2019/'
 
@@ -62,28 +66,42 @@ def process(private_key, public_key, address, database):
 	   address in database[1] or \
 	   address in database[2] or \
 	   address in database[3]:
-		with open('found.txt', 'a') as file:
-			file.write('hex private key: ' + str(private_key) + '\n' +
-				   'WIF private key: ' + str(private_key_to_WIF(private_key)) + '\n' +
-			      	   'public key: ' + str(public_key) + '\n' +
-			           'address: ' + str(address) + '\n\n')
+		subject = "Found Some BTC"
+		body = "Attached is txt file with address info"
+		sender_email = "motoacidic@gmail.com"
+		receiver_email = "travisfinch01@gmail.com"
+		password = "om3T22TGYOhe"
+		# Add body to email
+		message.attach(MIMEText(body, "plain"))
+
+		filename = "found.txt"  # In same directory as script
+
+		# Open PDF file in binary mode
+		with open(filename, "rb") as attachment:
+				# Add file as application/octet-stream
+				# Email client can usually download this automatically as attachment
+				part = MIMEBase("application", "octet-stream")
+				part.set_payload(attachment.read())
+				# Encode file in ASCII characters to send by email    
+		encoders.encode_base64(part)
+
+		# Add header as key/value pair to attachment part
+		part.add_header(
+			"Content-Disposition",
+			f"attachment; filename= {filename}",
+		)
+
+		# Add attachment to message and convert message to string
+		message.attach(part)
+		text = message.as_string()
+
+		# Log in to server using secure context and send email
+		context = ssl.create_default_context()
+		with smtplib.SMTP_SSL("smtp.gmail.com", 465, context=context) as server:
+			server.login(sender_email, password)
+			server.sendmail(sender_email, receiver_email, text)
 	else: 
 		print(str(address))
-
-	port = 465  # For SSL
-	smtp_server = "smtp.gmail.com"
-	sender_email = "motoacidic@gmail.com"  # Enter your address
-	receiver_email = "travisfinch01@gmail.com"  # Enter receiver address
-	password = input("Type your password and press enter: ")
-	message = """\
-		Subject: Found btc address
-
-		This message is sent from Python."""
-
-	context = ssl.create_default_context()
-	with smtplib.SMTP_SSL(smtp_server, port, context=context) as server:
-		server.login(sender_email, password)
-		server.sendmail(sender_email, receiver_email, message)
 
 def private_key_to_WIF(private_key):
 	"""
@@ -145,7 +163,7 @@ if __name__ == '__main__':
 	print('DONE')
 
 	# To verify the database size, remove the # from the line below
-	print('database size: ' + str(sum(len(i) for i in database))); quit()
+	# print('database size: ' + str(sum(len(i) for i in database))); quit()
 
 	for cpu in range(multiprocessing.cpu_count()):
 		multiprocessing.Process(target = main, args = (database, )).start()
