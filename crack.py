@@ -37,7 +37,7 @@ else:
 	cores = int(coreCount)
 	print("Core count set to: " + str(coreCount))
 
-if (printCycle = ""):
+if (printCycle == ""):
 	printCycle = 5000
 	printCycleNum = int(printCycle)
 	print("Print cycle is: " + str(printCycle))
