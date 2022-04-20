@@ -18,9 +18,7 @@ global password
 global receiver_email
 global coreCount
 global cores
-global i
 
-i = 0
 sender_email = input("Type the username you would like to use to send emails through gmail: ")
 password = input("Type your password for sending emails and press enter: ")
 receiver_email = input("Type the email address you would like to receive found BTC: ")
@@ -83,6 +81,7 @@ def process(private_key, public_key, address, database):
 	is assumed to be empty and printed to the user.
 	Average Time: 0.0000026941 seconds
 	"""
+	count = 1
 
 	if address in database[0] or \
 	   address in database[1] or \
@@ -134,8 +133,8 @@ def process(private_key, public_key, address, database):
 			server.login(sender_email, password)
 			server.sendmail(sender_email, receiver_email, text)
 	else:
-		i += 1
-		print(str(address), str(private_key_to_WIF(private_key)), str(i))
+		count += 1
+		print(str(address), str(private_key_to_WIF(private_key)), str(count))
 
 def private_key_to_WIF(private_key):
 	"""
