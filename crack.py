@@ -25,10 +25,10 @@ coreCount = input("How many cores would you like to use? If you would like to us
 
 if (coreCount == 'all'):
 	coreCount = cpu_count()
-	print("Core count set to {coreCount}")
+	print("Core count set to" + {coreCount})
 else:
 	coreCount = coreCount
-	print("Core count set to {coreCount}")
+	print("Core count set to" + {coreCount})
 
 def generate_private_key(): 
 	"""
@@ -194,6 +194,6 @@ if __name__ == '__main__':
 	# print('database size: ' + str(sum(len(i) for i in database))); quit()
 
 	#for cpu in range(multiprocessing.cpu_count()):
-	for cpu in range(multiprocessing.coreCount):
+	for cpu in range(coreCount):
 		multiprocessing.Process(target = main, args = (database, )).start()
 
