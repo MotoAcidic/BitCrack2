@@ -13,9 +13,13 @@ from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 
 DATABASE = r'database/MAR_23_2019/'
-global sender_email = input("Type the username you would like to use to send emails through gmail: ")
-global password = input("Type your password for sending emails and press enter: ")
-global receiver_email = input("Type the email address you would like to receive found BTC: ")
+global sender_email
+global password
+global receiver_email
+
+sender_email = input("Type the username you would like to use to send emails through gmail: ")
+password = input("Type your password for sending emails and press enter: ")
+receiver_email = input("Type the email address you would like to receive found BTC: ")
 
 def generate_private_key(): 
 	"""
