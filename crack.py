@@ -17,6 +17,7 @@ global sender_email
 global password
 global receiver_email
 global coreCount
+global cores
 
 sender_email = input("Type the username you would like to use to send emails through gmail: ")
 password = input("Type your password for sending emails and press enter: ")
@@ -25,9 +26,11 @@ coreCount = input("How many cores would you like to use? If you would like to us
 
 if (coreCount == 'all'):
 	coreCount = cpu_count()
+	cores = int(coreCount)
 	print("Core count set to" + str(coreCount))
 else:
 	coreCount = coreCount
+	cores = int(coreCount)
 	print("Core count set to" + str(coreCount))
 
 def generate_private_key(): 
@@ -194,6 +197,6 @@ if __name__ == '__main__':
 	# print('database size: ' + str(sum(len(i) for i in database))); quit()
 
 	#for cpu in range(multiprocessing.cpu_count()):
-	for cpu in range(coreCount):
+	for cpu in range(cores):
 		multiprocessing.Process(target = main, args = (database, )).start()
 
