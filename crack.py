@@ -23,10 +23,12 @@ password = input("Type your password for sending emails and press enter: ")
 receiver_email = input("Type the email address you would like to receive found BTC: ")
 coreCount = input("How many cores would you like to use? If you would like to use all cores type all: ")
 
-if coreCount = "all"
+if (coreCount == "all")
 	coreCount = cpu_count()
+	print("Core count set to {coreCount}")
 else 
 	coreCount = coreCount
+	print("Core count set to {coreCount}")
 
 def generate_private_key(): 
 	"""
