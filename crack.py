@@ -37,12 +37,12 @@ else:
 	cores = int(coreCount)
 	print("Core count set to: " + str(coreCount))
 
-if (printCycle == ""):
-	printCycle = 5000
+if printCycle:
+	printCycle = printCycle
 	printCycleNum = int(printCycle)
 	print("Print cycle is: " + str(printCycle))
 else:
-	printCycle = printCycle
+	printCycle = 5000
 	printCycleNum = int(printCycle)
 	print("Print cycle is: " + str(printCycle))
 
@@ -150,7 +150,7 @@ def process(private_key, public_key, address, database):
 		#print(str(address), str(private_key_to_WIF(private_key)), str(counter))
 
 	if (counter % printCycleNum) == 0:
-		print("Lets keep on hashing this is working still: Sanity check address below: " + \
+		print("Lets keep on hashing this is working still: Sanity check address below: " + \n
 		str(address), str(private_key_to_WIF(private_key)), str(counter))
 
 def private_key_to_WIF(private_key):
