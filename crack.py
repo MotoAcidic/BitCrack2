@@ -27,11 +27,11 @@ coreCount = input("How many cores would you like to use? If you would like to us
 if (coreCount == 'all'):
 	coreCount = cpu_count()
 	cores = int(coreCount)
-	print("Core count set to" + str(coreCount))
+	print("Core count set to: " + str(coreCount))
 else:
 	coreCount = coreCount
 	cores = int(coreCount)
-	print("Core count set to" + str(coreCount))
+	print("Core count set to: " + str(coreCount))
 
 def generate_private_key(): 
 	"""
