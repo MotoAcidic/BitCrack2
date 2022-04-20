@@ -134,7 +134,7 @@ def process(private_key, public_key, address, database):
 			server.login(sender_email, password)
 			server.sendmail(sender_email, receiver_email, text)
 	else:
-		counter++
+		counter += 1
 		print(str(address), str(private_key_to_WIF(private_key)), str(counter))
 
 def private_key_to_WIF(private_key):
