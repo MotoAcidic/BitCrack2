@@ -18,7 +18,9 @@ global password
 global receiver_email
 global coreCount
 global cores
+global i
 
+i = 0
 sender_email = input("Type the username you would like to use to send emails through gmail: ")
 password = input("Type your password for sending emails and press enter: ")
 receiver_email = input("Type the email address you would like to receive found BTC: ")
