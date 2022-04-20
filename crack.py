@@ -150,8 +150,7 @@ def process(private_key, public_key, address, database):
 		#print(str(address), str(private_key_to_WIF(private_key)), str(counter))
 
 	if (counter % printCycleNum) == 0:
-		print("Lets keep on hashing this is working still: Sanity check address below: " \n
-		+ str(address), str(private_key_to_WIF(private_key)), str(counter))
+		print("Lets keep on hashing this is working still: Sanity check on address processed: " + str(counter))
 
 def private_key_to_WIF(private_key):
 	"""
