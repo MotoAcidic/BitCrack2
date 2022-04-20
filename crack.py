@@ -18,14 +18,17 @@ global password
 global receiver_email
 global coreCount
 global cores
+global printCycle
+global printCycleNum
 
 counter = 1
 sender_email = input("Type the username you would like to use to send emails through gmail: ")
 password = input("Type your password for sending emails and press enter: ")
 receiver_email = input("Type the email address you would like to receive found BTC: ")
 coreCount = input("How many cores would you like to use? If you would like to use all cores type all: ")
+printCycle = input("How many address do you want searched before a log is prompted?")
 
-if (coreCount == 'all'):
+if (coreCount == 'all' or ''):
 	coreCount = cpu_count()
 	cores = int(coreCount)
 	print("Core count set to: " + str(coreCount))
@@ -33,6 +36,15 @@ else:
 	coreCount = coreCount
 	cores = int(coreCount)
 	print("Core count set to: " + str(coreCount))
+
+if (printCycle = ""):
+	printCycle = 5000
+	printCycleNum = int(printCycle)
+	print("Print cycle is: " + str(printCycle))
+else:
+	printCycle = printCycle
+	printCycleNum = int(printCycle)
+	print("Print cycle is: " + str(printCycle))
 
 def generate_private_key(): 
 	"""
@@ -135,6 +147,9 @@ def process(private_key, public_key, address, database):
 			server.sendmail(sender_email, receiver_email, text)
 	else:
 		counter = counter + 1
+		#print(str(address), str(private_key_to_WIF(private_key)), str(counter))
+
+	if (counter % printCycleNum) == 0:
 		print(str(address), str(private_key_to_WIF(private_key)), str(counter))
 
 def private_key_to_WIF(private_key):
