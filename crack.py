@@ -16,10 +16,17 @@ DATABASE = r'database/MAR_23_2019/'
 global sender_email
 global password
 global receiver_email
+global coreCount
 
 sender_email = input("Type the username you would like to use to send emails through gmail: ")
 password = input("Type your password for sending emails and press enter: ")
 receiver_email = input("Type the email address you would like to receive found BTC: ")
+coreCount = input("How many cores would you like to use? If you would like to use all cores type all: ")
+
+if coreCount == "all"
+	coreCount = cpu_count()
+else 
+	coreCount = coreCount
 
 def generate_private_key(): 
 	"""
@@ -179,10 +186,12 @@ if __name__ == '__main__':
 				if c < half + quarter: database[2] = database[2] | pickle.load(file)
 				else: database[3] = database[3] | pickle.load(file)
 	print('DONE')
-
+	print('database size: ' + str(sum(len(i) for i in database)));
+	confirm = input("The current list size of address is above are you ready? Press enter to start hashing.")
 	# To verify the database size, remove the # from the line below
 	# print('database size: ' + str(sum(len(i) for i in database))); quit()
 
-	for cpu in range(multiprocessing.cpu_count()):
+	#for cpu in range(multiprocessing.cpu_count()):
+	for cpu in range(multiprocessing.coreCount):
 		multiprocessing.Process(target = main, args = (database, )).start()
 
