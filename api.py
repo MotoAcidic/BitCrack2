@@ -31,26 +31,27 @@ else:
 	sender_email = input("Type the username you would like to use to send emails through gmail: ")
 	password = input("Type your password for sending emails and press enter: ")
 	receiver_email = input("Type the email address you would like to receive found BTC: ")
-	coreCount = input("How many cores would you like to use? If you would like to use all cores type all: ")
-	printCycle = input("How many address do you want searched before a log is prompted?")
 
-	if (coreCount == 'all' or ''):
-		coreCount = cpu_count()
-		cores = int(coreCount)
-		print("Core count set to: " + str(coreCount))
-	else:
-		coreCount = coreCount
-		cores = int(coreCount)
-		print("Core count set to: " + str(coreCount))
+coreCount = input("How many cores would you like to use? If you would like to use all cores type all: ")
+printCycle = input("How many address do you want searched before a log is prompted?")
 
-	if printCycle:
-		printCycle = printCycle
-		printCycleNum = int(printCycle)
-		print("Print cycle is: " + str(printCycle))
-	else:
-		printCycle = 5000
-		printCycleNum = int(printCycle)
-		print("Print cycle is: " + str(printCycle))
+if (coreCount == 'all' or ''):
+	coreCount = cpu_count()
+	cores = int(coreCount)
+	print("Core count set to: " + str(coreCount))
+else:
+	coreCount = coreCount
+	cores = int(coreCount)
+	print("Core count set to: " + str(coreCount))
+
+if printCycle:
+	printCycle = printCycle
+	printCycleNum = int(printCycle)
+	print("Print cycle is: " + str(printCycle))
+else:
+	printCycle = 5000
+	printCycleNum = int(printCycle)
+	print("Print cycle is: " + str(printCycle))
 
 def generate_private_key(): 
 	"""
@@ -122,41 +123,39 @@ def process(private_key, public_key, address, database):
 				   'WIF private key: ' + str(private_key_to_WIF(private_key)) + '\n' +
 			      	   'public key: ' + str(public_key) + '\n' +
 			           'address: ' + str(address) + '\n\n')
+			
+			if (sender_email != 'No' or 'no'):
+				subject = "Found Some BTC"
+				body = "Attached is txt file with address info"
+				# Add body to email
+				message.attach(MIMEText(body, "plain"))
 
-		subject = "Found Some BTC"
-		body = "Attached is txt file with address info"
-		# sender_email = ""
-		# receiver_email = ""
-		# password = ""
-		# Add body to email
-		message.attach(MIMEText(body, "plain"))
+				filename = "found.txt"  # In same directory as script
 
-		filename = "found.txt"  # In same directory as script
+				# Open PDF file in binary mode
+				with open(filename, "rb") as attachment:
+						# Add file as application/octet-stream
+						# Email client can usually download this automatically as attachment
+						part = MIMEBase("application", "octet-stream")
+						part.set_payload(attachment.read())
+						# Encode file in ASCII characters to send by email    
+				encoders.encode_base64(part)
 
-		# Open PDF file in binary mode
-		with open(filename, "rb") as attachment:
-				# Add file as application/octet-stream
-				# Email client can usually download this automatically as attachment
-				part = MIMEBase("application", "octet-stream")
-				part.set_payload(attachment.read())
-				# Encode file in ASCII characters to send by email    
-		encoders.encode_base64(part)
+				# Add header as key/value pair to attachment part
+				part.add_header(
+					"Content-Disposition",
+					f"attachment; filename= {filename}",
+				)
 
-		# Add header as key/value pair to attachment part
-		part.add_header(
-			"Content-Disposition",
-			f"attachment; filename= {filename}",
-		)
+				# Add attachment to message and convert message to string
+				message.attach(part)
+				text = message.as_string()
 
-		# Add attachment to message and convert message to string
-		message.attach(part)
-		text = message.as_string()
-
-		# Log in to server using secure context and send email
-		context = ssl.create_default_context()
-		with smtplib.SMTP_SSL("smtp.gmail.com", 465, context=context) as server:
-			server.login(sender_email, password)
-			server.sendmail(sender_email, receiver_email, text)
+				# Log in to server using secure context and send email
+				context = ssl.create_default_context()
+				with smtplib.SMTP_SSL("smtp.gmail.com", 465, context=context) as server:
+					server.login(sender_email, password)
+					server.sendmail(sender_email, receiver_email, text)
 	else:
 		counter = counter + 1
 		print(data)
