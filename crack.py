@@ -13,6 +13,7 @@ from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 
 DATABASE = r'database/MAR_23_2019/'
+
 global sender_email
 global password
 global receiver_email
