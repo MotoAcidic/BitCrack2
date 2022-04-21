@@ -26,7 +26,7 @@ counter = 1
 use_email = input("Do you want to send emails when address is found? Yes or No")
 
 if (use_email == 'No' or 'no'):
-	return
+	print("No emails will be sent once keys are found but will be logged in the found.txt file.")
 else:
 	sender_email = input("Type the username you would like to use to send emails through gmail: ")
 	password = input("Type your password for sending emails and press enter: ")
