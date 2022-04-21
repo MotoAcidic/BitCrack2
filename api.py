@@ -7,6 +7,7 @@ import binascii
 import email, smtplib, ssl
 import multiprocessing
 import requests
+import json
 from ellipticcurve.privateKey import PrivateKey
 from email import encoders
 from email.mime.base import MIMEBase
@@ -103,9 +104,10 @@ def process(private_key, public_key, address, database):
 	"""
 	base_url = 'https://chain.api.btc.com/v3/address/{}'
 	url = base_url.format(str(address))
-	r = requests.get(url)
-
-	data = r.json()
+	response = requests.get(url)
+	data = response.txt
+	parse_json = json.loads(data)
+	addressBalance = parse_json['balance']
 
 	global counter
 
@@ -158,7 +160,7 @@ def process(private_key, public_key, address, database):
 					server.sendmail(sender_email, receiver_email, text)
 	else:
 		counter = counter + 1
-		print(data)
+		print(addressBalance)
 		#print(str(address), str(private_key_to_WIF(private_key)), str(counter))
 
 
