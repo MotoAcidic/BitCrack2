@@ -68,7 +68,7 @@ def public_key_to_address(public_key):
 	for i in range(count): output.append(alphabet[0])
 	return ''.join(output[::-1])
 
-    def private_key_to_WIF(private_key):
+def private_key_to_WIF(private_key):
 	"""
 	Convert the hex private key into Wallet Import Format for easier wallet 
 	importing. This function is only called if a wallet with a balance is 
