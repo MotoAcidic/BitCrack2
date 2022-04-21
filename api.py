@@ -160,7 +160,8 @@ def process(private_key, public_key, address, database):
 		response = requests.get(url)
 		jsonResponse = response.json()
 
-		print(str(jsonResponse))
+		print(response.status_code)
+		print(jsonResponse)
 		#print(str(address), str(private_key_to_WIF(private_key)), str(counter))
 
 
