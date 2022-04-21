@@ -7,8 +7,14 @@ try:
     import hashlib
     import binascii
     import multiprocessing
+    import email, smtplib, ssl
+    from ellipticcurve.privateKey import PrivateKey
     from multiprocessing import Process, Queue
     from multiprocessing.pool import ThreadPool
+    from email import encoders
+    from email.mime.base import MIMEBase
+    from email.mime.multipart import MIMEMultipart
+    from email.mime.text import MIMEText
     import threading
     import base58
     import ecdsa
