@@ -161,7 +161,7 @@ def process(private_key, public_key, address, database):
 		#jsonResponse = response.json()
 
 		print(response.status_code)
-		print(response)
+		print(response.json())
 		#print(str(address), str(private_key_to_WIF(private_key)), str(counter))
 
 
