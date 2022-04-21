@@ -23,29 +23,29 @@ global printCycle
 global printCycleNum
 
 counter = 1
+use_email = input("Do you want to send emails when address is found? Yes or No")
+
+if (use_email == 'No' or 'no'):
+	break
+else:
 sender_email = input("Type the username you would like to use to send emails through gmail: ")
 password = input("Type your password for sending emails and press enter: ")
 receiver_email = input("Type the email address you would like to receive found BTC: ")
 coreCount = input("How many cores would you like to use? If you would like to use all cores type all: ")
 printCycle = input("How many address do you want searched before a log is prompted?")
+	if (coreCount == 'all' or ''):
+		coreCount = cpu_count()
+		cores = int(coreCount)
+		print("Core count set to: " + str(coreCount))
 
-if (coreCount == 'all' or ''):
-	coreCount = cpu_count()
-	cores = int(coreCount)
-	print("Core count set to: " + str(coreCount))
-else:
-	coreCount = coreCount
-	cores = int(coreCount)
-	print("Core count set to: " + str(coreCount))
-
-if printCycle:
-	printCycle = printCycle
-	printCycleNum = int(printCycle)
-	print("Print cycle is: " + str(printCycle))
-else:
-	printCycle = 5000
-	printCycleNum = int(printCycle)
-	print("Print cycle is: " + str(printCycle))
+	if printCycle:
+		printCycle = printCycle
+		printCycleNum = int(printCycle)
+		print("Print cycle is: " + str(printCycle))
+	else:
+		printCycle = 5000
+		printCycleNum = int(printCycle)
+		print("Print cycle is: " + str(printCycle))
 
 def generate_private_key(): 
 	"""
