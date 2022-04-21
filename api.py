@@ -107,7 +107,7 @@ def process(private_key, public_key, address, database):
 	response = requests.get(url)
 	#parse_json = json.loads(response)
 	#addressBalance = parse_json['balance']
-	addressBalance = response.data.balance
+	addressBalance = response.json()
 
 	global counter
 
