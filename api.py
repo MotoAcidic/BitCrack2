@@ -22,10 +22,8 @@ global coreCount
 global cores
 global printCycle
 global printCycleNum
-global base_url
 
 counter = 1
-base_url = 'https://chain.api.btc.com/v3/address/'
 use_email = input("Do you want to send emails when address is found? Yes or No: ")
 
 if (use_email == 'No' or 'no'):
@@ -157,13 +155,18 @@ def process(private_key, public_key, address, database):
 	else:
 		counter = counter + 1
 		
+		base_url = 'https://chain.api.btc.com/v3/address/'
 		url = base_url + str(address)
 		response = requests.get(url)
-		#jsonResponse = response.json()
+		jsonResponse = response.json()
 
-		print(response.json())
+		print(jsonResponse)
 		#print(str(address), str(private_key_to_WIF(private_key)), str(counter))
 
+del base_url
+del url
+del response
+del jsonResponse
 
 def private_key_to_WIF(private_key):
 	"""
