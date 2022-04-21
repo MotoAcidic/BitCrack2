@@ -160,12 +160,8 @@ def process(private_key, public_key, address, database):
 		counter = counter + 1
 
 		print(jsonResponse)
+		del url
 		#print(str(address), str(private_key_to_WIF(private_key)), str(counter))
-
-	del base_url
-	del url
-	del response
-	del jsonResponse
 
 
 
