@@ -95,9 +95,11 @@ def private_key_to_WIF(private_key):
 	return chars[0] * pad + result
 
 def get_balance(address):
-    
+    #TODO
+    # Allow for the option between different api hosts
     try:
-        response = requests.get("https://chain.api.btc.com/v3/address/" + str(address))
+        response = requests.get("https://sochain.com/api/v2/address/BTC/" + str(address))
+        #response = requests.get("https://chain.api.btc.com/v3/address/" + str(address))
         return float(response.json()['data']['balance']) 
     except:
         return -1
