@@ -155,8 +155,8 @@ def process(private_key, public_key, address, database):
 	else:
 		counter = counter + 1
 
-		base_url = 'https://chain.api.btc.com/v3/address/{}'
-		url = base_url.format(str(address))
+		base_url = 'https://chain.api.btc.com/v3/address/'
+		url = base_url + str(address)
 		response = requests.get(url)
 		#jsonResponse = response.json()
 
