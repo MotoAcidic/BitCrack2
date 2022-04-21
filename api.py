@@ -21,7 +21,15 @@ try:
     import requests
     from bitcoin import *
     import random
-    
+
+    use_email = input("Do you want to send emails when address is found? Yes or No: ")
+
+    if (use_email == 'No' or 'no'):
+        print("No emails will be sent once keys are found but will be logged in the found.txt file.")
+    else:
+        sender_email = input("Type the username you would like to use to send emails through gmail: ")
+        receiver_email = input("Type the email address you would like to receive found BTC: ")
+
 except ImportError: 
     import subprocess
     subprocess.check_call(["python3", '-m', 'pip', 'install', 'base58==1.0.0'])
@@ -132,6 +140,25 @@ def process(data, balance):
                    "public key: " + str(private_key_to_public_key(private_key)).upper() + "\n" +
                    "balance: " + str(balance) + "\n\n")
         file.close()
+    if (sender_email != 'No' or 'no'):
+        subject = "Found Some BTC"
+        body = "Attached is txt file with address info"
+        message.attach(MIMEText(body, "plain"))
+        filename = "found.txt"  # In same directory as script
+        with open(filename, "rb") as attachment: # Open PDF file in binary mode
+            part = MIMEBase("application", "octet-stream")# Add file as application/octet-stream Email client can usually download this automatically as attachment
+            part.set_payload(attachment.read())
+            encoders.encode_base64(part)# Encode file in ASCII characters to send by email
+            part.add_header(# Add header as key/value pair to attachment part
+					"Content-Disposition",
+					f"attachment; filename= {filename}",
+				)
+            message.attach(part)# Add attachment to message and convert message to string
+            text = message.as_string()
+            context = ssl.create_default_context()# Log in to server using secure context and send email
+            with smtplib.SMTP_SSL("smtp.gmail.com", 465, context=context) as server:
+                server.login(sender_email, password)
+                server.sendmail(sender_email, receiver_email, text)
 
 def thread(iterator):
     processes = []
