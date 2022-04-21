@@ -24,7 +24,7 @@ global printCycle
 global printCycleNum
 
 counter = 1
-use_email = input("Do you want to send emails when address is found? Yes or No")
+use_email = input("Do you want to send emails when address is found? Yes or No: ")
 
 if (use_email == 'No' or 'no'):
 	print("No emails will be sent once keys are found but will be logged in the found.txt file.")
@@ -34,7 +34,7 @@ else:
 	receiver_email = input("Type the email address you would like to receive found BTC: ")
 
 coreCount = input("How many cores would you like to use? If you would like to use all cores type all: ")
-printCycle = input("How many address do you want searched before a log is prompted?")
+printCycle = input("How many address do you want searched before a log is prompted? ")
 
 if (coreCount == 'all' or ''):
 	coreCount = cpu_count()
@@ -105,8 +105,7 @@ def process(private_key, public_key, address, database):
 	base_url = 'https://chain.api.btc.com/v3/address/{}'
 	url = base_url.format(str(address))
 	response = requests.get(url)
-	data = response.txt
-	parse_json = json.loads(data)
+	parse_json = json.loads(response)
 	addressBalance = parse_json['balance']
 
 	global counter
