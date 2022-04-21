@@ -157,7 +157,7 @@ def process(private_key, public_key, address, database):
 
 		base_url = 'https://chain.api.btc.com/v3/address/'
 		url = base_url + str(address)
-		response = requests.get(url).json()
+		response = requests.get(url)
 		#jsonResponse = response.json()
 
 		print(response.status_code)
