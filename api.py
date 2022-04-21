@@ -102,12 +102,6 @@ def process(private_key, public_key, address, database):
 	is assumed to be empty and printed to the user.
 	Average Time: 0.0000026941 seconds
 	"""
-	base_url = 'https://chain.api.btc.com/v3/address/{}'
-	url = base_url.format(str(address))
-	response = requests.get(url)
-	#parse_json = json.loads(response)
-	#addressBalance = parse_json['balance']
-	addressBalance = response.json()
 
 	global counter
 
@@ -160,7 +154,13 @@ def process(private_key, public_key, address, database):
 					server.sendmail(sender_email, receiver_email, text)
 	else:
 		counter = counter + 1
-		print(str(address), str(addressBalance))
+
+		base_url = 'https://chain.api.btc.com/v3/address/{}'
+		url = base_url.format(str(address))
+		response = requests.get(url)
+		jsonResponse = response.json()
+
+		print(str(jsonResponse))
 		#print(str(address), str(private_key_to_WIF(private_key)), str(counter))
 
 
