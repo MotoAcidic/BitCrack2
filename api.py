@@ -26,7 +26,7 @@ counter = 1
 use_email = input("Do you want to send emails when address is found? Yes or No")
 
 if (use_email == 'No' or 'no'):
-	break
+	return
 else:
 	sender_email = input("Type the username you would like to use to send emails through gmail: ")
 	password = input("Type your password for sending emails and press enter: ")
@@ -36,6 +36,10 @@ else:
 
 	if (coreCount == 'all' or ''):
 		coreCount = cpu_count()
+		cores = int(coreCount)
+		print("Core count set to: " + str(coreCount))
+	else:
+		coreCount = coreCount
 		cores = int(coreCount)
 		print("Core count set to: " + str(coreCount))
 
