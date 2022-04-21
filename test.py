@@ -21,10 +21,7 @@ try:
     import requests
     from bitcoin import *
     import random
-
-
-
-
+    
 except ImportError: 
     import subprocess
     subprocess.check_call(["python3", '-m', 'pip', 'install', 'base58==1.0.0'])

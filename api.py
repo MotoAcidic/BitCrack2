@@ -1,58 +1,35 @@
-# BitCrack2 Bitcoin Brute Forcer
+#Testing Crack
 
-import os
-import pickle
-import hashlib
-import binascii
-import email, smtplib, ssl
-import multiprocessing
-import requests
-import json
-from ellipticcurve.privateKey import PrivateKey
-from email import encoders
-from email.mime.base import MIMEBase
-from email.mime.multipart import MIMEMultipart
-from email.mime.text import MIMEText
-
-DATABASE = r'database/MAR_23_2019/'
-global sender_email
-global password
-global receiver_email
-global coreCount
-global cores
-global printCycle
-global printCycleNum
-
-counter = 1
-use_email = input("Do you want to send emails when address is found? Yes or No: ")
-
-if (use_email == 'No' or 'no'):
-	print("No emails will be sent once keys are found but will be logged in the found.txt file.")
-else:
-	sender_email = input("Type the username you would like to use to send emails through gmail: ")
-	password = input("Type your password for sending emails and press enter: ")
-	receiver_email = input("Type the email address you would like to receive found BTC: ")
-
-coreCount = input("How many cores would you like to use? If you would like to use all cores type all: ")
-printCycle = input("How many address do you want searched before a log is prompted? ")
-
-if (coreCount == 'all' or ''):
-	coreCount = cpu_count()
-	cores = int(coreCount)
-	print("Core count set to: " + str(coreCount))
-else:
-	coreCount = coreCount
-	cores = int(coreCount)
-	print("Core count set to: " + str(coreCount))
-
-if printCycle:
-	printCycle = printCycle
-	printCycleNum = int(printCycle)
-	print("Print cycle is: " + str(printCycle))
-else:
-	printCycle = 5000
-	printCycleNum = int(printCycle)
-	print("Print cycle is: " + str(printCycle))
+try:
+    import sys
+    import os
+    import time
+    import hashlib
+    import binascii
+    import multiprocessing
+    import email, smtplib, ssl
+    from ellipticcurve.privateKey import PrivateKey
+    from multiprocessing import Process, Queue
+    from multiprocessing.pool import ThreadPool
+    from email import encoders
+    from email.mime.base import MIMEBase
+    from email.mime.multipart import MIMEMultipart
+    from email.mime.text import MIMEText
+    import threading
+    import base58
+    import ecdsa
+    import requests
+    from bitcoin import *
+    import random
+    
+except ImportError: 
+    import subprocess
+    subprocess.check_call(["python3", '-m', 'pip', 'install', 'base58==1.0.0'])
+    subprocess.check_call(["python3", '-m', 'pip', 'install', 'ecdsa==0.13'])
+    subprocess.check_call(["python3", '-m', 'pip', 'install', 'requests==2.19.1'])
+    import base58
+    import ecdsa
+    import requests
 
 def generate_private_key(): 
 	"""
@@ -94,77 +71,6 @@ def public_key_to_address(public_key):
 	for i in range(count): output.append(alphabet[0])
 	return ''.join(output[::-1])
 
-def process(private_key, public_key, address, database):
-	"""
-	Accept an address and query the database. If the address is found in the 
-	database, then it is assumed to have a balance and the wallet data is 
-	written to the hard drive. If the address is not in the database, then it 
-	is assumed to be empty and printed to the user.
-	Average Time: 0.0000026941 seconds
-	"""
-
-	global counter
-	base_url = 'https://chain.api.btc.com/v3/address/'
-	url = base_url + str(address)
-	response = requests.get(url)
-	jsonResponse = response.json()
-
-	if address in database[0] or \
-	   address in database[1] or \
-	   address in database[2] or \
-	   address in database[3]:
-		context = ssl.create_default_context()
-		with smtplib.SMTP_SSL(smtp_server, port, context=context) as server:
-			server.login(sender_email, password)
-			server.sendmail(sender_email, receiver_email, message)
-
-		with open('found.txt', 'a') as file:
-			file.write('hex private key: ' + str(private_key) + '\n' +
-				   'WIF private key: ' + str(private_key_to_WIF(private_key)) + '\n' +
-			      	   'public key: ' + str(public_key) + '\n' +
-			           'address: ' + str(address) + '\n\n')
-			
-			if (sender_email != 'No' or 'no'):
-				subject = "Found Some BTC"
-				body = "Attached is txt file with address info"
-				# Add body to email
-				message.attach(MIMEText(body, "plain"))
-
-				filename = "found.txt"  # In same directory as script
-
-				# Open PDF file in binary mode
-				with open(filename, "rb") as attachment:
-						# Add file as application/octet-stream
-						# Email client can usually download this automatically as attachment
-						part = MIMEBase("application", "octet-stream")
-						part.set_payload(attachment.read())
-						# Encode file in ASCII characters to send by email    
-				encoders.encode_base64(part)
-
-				# Add header as key/value pair to attachment part
-				part.add_header(
-					"Content-Disposition",
-					f"attachment; filename= {filename}",
-				)
-
-				# Add attachment to message and convert message to string
-				message.attach(part)
-				text = message.as_string()
-
-				# Log in to server using secure context and send email
-				context = ssl.create_default_context()
-				with smtplib.SMTP_SSL("smtp.gmail.com", 465, context=context) as server:
-					server.login(sender_email, password)
-					server.sendmail(sender_email, receiver_email, text)
-	else:
-		counter = counter + 1
-
-		print(jsonResponse)
-		del url
-		#print(str(address), str(private_key_to_WIF(private_key)), str(counter))
-
-
-
 def private_key_to_WIF(private_key):
 	"""
 	Convert the hex private key into Wallet Import Format for easier wallet 
@@ -188,47 +94,60 @@ def private_key_to_WIF(private_key):
 		else: break
 	return chars[0] * pad + result
 
-def main(database):
-	"""
-	Create the main pipeline by using an infinite loop to repeatedly call the 
-	functions, while utilizing multiprocessing from __main__. Because all the 
-	functions are relatively fast, it is better to combine them all into 
-	one process.
-	"""
-	while True:
-		private_key = generate_private_key()			# 0.0000061659 seconds
-		public_key = private_key_to_public_key(private_key) 	# 0.0031567731 seconds
-		address = public_key_to_address(public_key)		# 0.0000801390 seconds
-		process(private_key, public_key, address, database) 	# 0.0000026941 seconds
-									# --------------------
-									# 0.0032457721 seconds
+def get_balance(address):
+    
+    try:
+        response = requests.get("https://sochain.com/api/v2/address/BTC/" + str(address))
+        return float(response.json()['data']['balance']) 
+    except:
+        return -1
+
+def data_export(queue):
+    while True:
+        private_key = generate_private_key()
+        public_key = private_key_to_public_key(private_key)
+        address = public_key_to_address(public_key)
+        data = (private_key, address)
+        queue.put(data, block = False)
+
+def worker(queue):
+    while True:
+        if not queue.empty():
+            data = queue.get(block = True)
+            balance = get_balance(data[1])
+            process(data, balance)
+
+def process(data, balance):
+    private_key = data[0]
+    address = data[1]
+    if (balance == 0.00000000):
+        print("{:<34}".format(str(address)) + " : " + str(balance))
+    if (balance > 0.00000000):
+        file = open("found.txt","a")
+        file.write("address: " + str(address) + "\n" +
+                   "private key: " + str(private_key) + "\n" +
+                   "WIF private key: " + str(private_key_to_WIF(private_key)) + "\n" +
+                   "public key: " + str(private_key_to_public_key(private_key)).upper() + "\n" +
+                   "balance: " + str(balance) + "\n\n")
+        file.close()
+
+def thread(iterator):
+    processes = []
+    data = Queue()
+    data_factory = Process(target = data_export, args = (data,))
+    data_factory.daemon = True
+    processes.append(data_factory)
+    data_factory.start()
+    work = Process(target = worker, args = (data,))
+    work.daemon = True
+    processes.append(work)
+    work.start()
+    data_factory.join()
 
 if __name__ == '__main__':
-	"""
-	Deserialize the database and read into a list of sets for easier selection 
-	and O(1) complexity. Initialize the multiprocessing to target the main 
-	function with cpu_count() concurrent processes.
-	"""
-	database = [set() for _ in range(4)]
-	count = len(os.listdir(DATABASE))
-	half = count // 2
-	quarter = half // 2
-	for c, p in enumerate(os.listdir(DATABASE)):
-		print('\rreading database: ' + str(c + 1) + '/' + str(count), end = ' ')
-		with open(DATABASE + p, 'rb') as file:
-			if c < half:
-				if c < quarter: database[0] = database[0] | pickle.load(file)
-				else: database[1] = database[1] | pickle.load(file)
-			else:
-				if c < half + quarter: database[2] = database[2] | pickle.load(file)
-				else: database[3] = database[3] | pickle.load(file)
-	print('DONE')
-	print('database size: ' + str(sum(len(i) for i in database)));
-	confirm = input("The current list size of address is above are you ready? Press enter to start hashing.")
-	# To verify the database size, remove the # from the line below
-	# print('database size: ' + str(sum(len(i) for i in database))); quit()
-
-	#for cpu in range(multiprocessing.cpu_count()):
-	for cpu in range(cores):
-		multiprocessing.Process(target = main, args = (database, )).start()
-
+    try:
+        pool = ThreadPool(processes = multiprocessing.cpu_count()*2)
+        pool.map(thread, range(0, 8)) # Limit to single CPU thread as we can only query 300 addresses per minute
+    except:
+        pool.close()
+        exit()
