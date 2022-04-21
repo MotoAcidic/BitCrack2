@@ -97,7 +97,7 @@ def private_key_to_WIF(private_key):
 def get_balance(address):
     
     try:
-        response = requests.get("https://sochain.com/api/v2/address/BTC/" + str(address))
+        response = requests.get("https://chain.api.btc.com/v3/address/" + str(address))
         return float(response.json()['data']['balance']) 
     except:
         return -1
