@@ -104,6 +104,10 @@ def process(private_key, public_key, address, database):
 	"""
 
 	global counter
+	base_url = 'https://chain.api.btc.com/v3/address/'
+	url = base_url + str(address)
+	response = requests.get(url)
+	jsonResponse = response.json()
 
 	if address in database[0] or \
 	   address in database[1] or \
@@ -154,11 +158,6 @@ def process(private_key, public_key, address, database):
 					server.sendmail(sender_email, receiver_email, text)
 	else:
 		counter = counter + 1
-		
-		base_url = 'https://chain.api.btc.com/v3/address/'
-		url = base_url + str(address)
-		response = requests.get(url)
-		jsonResponse = response.json()
 
 		print(jsonResponse)
 		#print(str(address), str(private_key_to_WIF(private_key)), str(counter))
