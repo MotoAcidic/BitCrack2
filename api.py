@@ -163,10 +163,12 @@ def process(private_key, public_key, address, database):
 		print(jsonResponse)
 		#print(str(address), str(private_key_to_WIF(private_key)), str(counter))
 
-del base_url
-del url
-del response
-del jsonResponse
+	del base_url
+	del url
+	del response
+	del jsonResponse
+
+
 
 def private_key_to_WIF(private_key):
 	"""
