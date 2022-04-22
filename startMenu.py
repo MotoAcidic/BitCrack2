@@ -31,11 +31,11 @@ except ImportError:
 	subprocess.check_call(["python3", '-m', 'pip', 'install', 'base58==1.0.0'])
 	subprocess.check_call(["python3", '-m', 'pip', 'install', 'ecdsa==0.13'])
 	subprocess.check_call(["python3", '-m', 'pip', 'install', 'requests==2.19.1'])
-	subprocess.check_call(["python3", '-m', 'pip', 'install', 'wget'])
+	subprocess.check_call(["python3", '-m', 'pip', 'install', 'gitdir'])
 	import base58
 	import ecdsa
 	import requests
-	import wget
+	import gitdir
 
 def eula():
     print("[1] You agree that the Owner takes no Responsibility for the actions you perform with this program. ")
@@ -207,9 +207,9 @@ def localDB():
 	files = os.listdir(databaseFolder)
 	filecount = len(files)
 
-	if filecount == 0:
+	if filecount == 1:
 		print("Looks like pickle rick is missing lets go download it. ")
-		url = 'https://github.com/Vuln-Testing/utxodump/tree/master/JAN-25-2020'
+		gitdir --output_dir database/ https://github.com/Vuln-Testing/utxodump/tree/master/JAN-25-2020
 		wget.download(url, '/database/')
 
 	use_email = input("Do you want to send emails when address is found? Yes or No: ")
