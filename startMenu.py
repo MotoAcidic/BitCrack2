@@ -10,7 +10,6 @@ try:
     import binascii
     import multiprocessing
     import time
-	import wget
     import email, smtplib, ssl
     from ellipticcurve.privateKey import PrivateKey
     from multiprocessing import Process, Queue
@@ -33,6 +32,7 @@ except ImportError:
     subprocess.check_call(["python3", '-m', 'pip', 'install', 'ecdsa==0.13'])
     subprocess.check_call(["python3", '-m', 'pip', 'install', 'requests==2.19.1'])
 	subprocess.check_call(["python3", '-m', 'pip', 'install', 'wget'])
+	import wget
     import base58
     import ecdsa
     import requests
