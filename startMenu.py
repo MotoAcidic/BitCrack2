@@ -44,7 +44,7 @@ def menu():
     print("[0] Exit")
 
 eula()
-eulaOptions = int(input("Press 1 to Agree or 0 to Exit."))
+eulaOptions = int(input("Press 1 to Agree or 0 to Exit. "))
 
 while eulaOptions != 0:
     if eulaOptions == 1:
