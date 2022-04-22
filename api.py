@@ -22,14 +22,6 @@ try:
     from bitcoin import *
     import random
 
-    use_email = input("Do you want to send emails when address is found? Yes or No: ")
-
-    if (use_email == 'No' or 'no'):
-        print("No emails will be sent once keys are found but will be logged in the found.txt file.")
-    else:
-        sender_email = input("Type the username you would like to use to send emails through gmail: ")
-        receiver_email = input("Type the email address you would like to receive found BTC: ")
-
 except ImportError: 
     import subprocess
     subprocess.check_call(["python3", '-m', 'pip', 'install', 'base58==1.0.0'])
@@ -38,6 +30,14 @@ except ImportError:
     import base58
     import ecdsa
     import requests
+
+use_email = input("Do you want to send emails when address is found? Yes or No: ")
+
+if (use_email == 'No' or 'no'):
+   print("No emails will be sent once keys are found but will be logged in the found.txt file.")
+else:
+   sender_email = input("Type the username you would like to use to send emails through gmail: ")
+   receiver_email = input("Type the email address you would like to receive found BTC: ")
 
 def generate_private_key(): 
 	"""
