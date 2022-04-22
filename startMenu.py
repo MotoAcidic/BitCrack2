@@ -423,13 +423,9 @@ while eulaOptions != 0:
         menu()
         menuOptions = int(input("Choose the cracking option to proced with. "))
         if menuOptions == 1:
-            #import localDB
-            #exec(open('localDB.py').read())
 			localDB()
             exit
         elif menuOptions == 2:
-            #import api
-            #exec(open('api.py').read())
             api()
             exit
     elif eulaOptions == 0:
