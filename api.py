@@ -1,5 +1,4 @@
 #Testing Crack
-import startMenu
 
 use_email = input("Do you want to send emails when address is found? Yes or No: ")
 

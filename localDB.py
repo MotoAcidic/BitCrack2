@@ -1,6 +1,5 @@
 # BitCrack2 Bitcoin Brute Forcer
 
-import startMenu
 
 DATABASE = r'database/MAR_23_2019/'
 
