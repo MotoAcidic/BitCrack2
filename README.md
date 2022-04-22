@@ -25,7 +25,7 @@ $ cd BitCrack2 && pip3 install -r requirements.txt
 # Quick Start
 
 ```
-$ python3 crack.py
+$ python3 startMenu.py
 ```
 
 # Proof Of Concept
