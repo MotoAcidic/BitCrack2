@@ -199,8 +199,7 @@ def api():
             pool.close()
             exit()
 
-def localDB():
-	
+def localDB():	
 	databaseFolder = r'database'
 	DATABASE = r'database/JAN_25_2020/'
 
@@ -213,7 +212,6 @@ def localDB():
 		url = 'https://github.com/Vuln-Testing/utxodump/tree/master/JAN-25-2020'
 		wget.download(url, '/database/')
 
-	counter = 1
 	use_email = input("Do you want to send emails when address is found? Yes or No: ")
 
 	if (use_email == 'No' or 'no'):
