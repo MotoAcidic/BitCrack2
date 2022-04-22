@@ -140,7 +140,7 @@ def process(data, balance):
                    "public key: " + str(private_key_to_public_key(private_key)).upper() + "\n" +
                    "balance: " + str(balance) + "\n\n")
         file.close()
-    if (sender_email != 'No' or 'no'):
+    if (use_email != 'No' or 'no'):
         subject = "Found Some BTC"
         body = "Attached is txt file with address info"
         message.attach(MIMEText(body, "plain"))
