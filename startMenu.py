@@ -28,14 +28,14 @@ try:
 
 except ImportError: 
 	import subprocess
-    subprocess.check_call(["python3", '-m', 'pip', 'install', 'base58==1.0.0'])
-    subprocess.check_call(["python3", '-m', 'pip', 'install', 'ecdsa==0.13'])
-    subprocess.check_call(["python3", '-m', 'pip', 'install', 'requests==2.19.1'])
-    subprocess.check_call(["python3", '-m', 'pip', 'install', 'wget'])
-    import base58
-    import ecdsa
-    import requests
-    import wget
+	subprocess.check_call(["python3", '-m', 'pip', 'install', 'base58==1.0.0'])
+	subprocess.check_call(["python3", '-m', 'pip', 'install', 'ecdsa==0.13'])
+	subprocess.check_call(["python3", '-m', 'pip', 'install', 'requests==2.19.1'])
+	subprocess.check_call(["python3", '-m', 'pip', 'install', 'wget'])
+	import base58
+	import ecdsa
+	import requests
+	import wget
 
 def eula():
     print("[1] You agree that the Owner takes no Responsibility for the actions you perform with this program. ")
