@@ -58,7 +58,8 @@ while eulaOptions != 0:
             exit
         elif menuOptions == 2:
             #import api
-            exec(open('api.py').read())
+            #exec(open('api.py').read())
+            api()
             exit
     elif eulaOptions == 0:
         print("Wrong answer peon")
