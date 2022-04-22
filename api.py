@@ -140,25 +140,25 @@ def process(data, balance):
                    "public key: " + str(private_key_to_public_key(private_key)).upper() + "\n" +
                    "balance: " + str(balance) + "\n\n")
         file.close()
-    if (use_email != 'No' or 'no'):
-        subject = "Found Some BTC"
-        body = "Attached is txt file with address info"
-        message.attach(MIMEText(body, "plain"))
-        filename = "found.txt"  # In same directory as script
-        with open(filename, "rb") as attachment: # Open PDF file in binary mode
-            part = MIMEBase("application", "octet-stream")# Add file as application/octet-stream Email client can usually download this automatically as attachment
-            part.set_payload(attachment.read())
-            encoders.encode_base64(part)# Encode file in ASCII characters to send by email
-            part.add_header(# Add header as key/value pair to attachment part
-					"Content-Disposition",
-					f"attachment; filename= {filename}",
-				)
-            message.attach(part)# Add attachment to message and convert message to string
-            text = message.as_string()
-            context = ssl.create_default_context()# Log in to server using secure context and send email
-            with smtplib.SMTP_SSL("smtp.gmail.com", 465, context=context) as server:
-                server.login(sender_email, password)
-                server.sendmail(sender_email, receiver_email, text)
+            if (use_email != 'No' or 'no'):
+                subject = "Found Some BTC"
+                body = "Attached is txt file with address info"
+                message.attach(MIMEText(body, "plain"))
+                filename = "found.txt"  # In same directory as script
+                with open(filename, "rb") as attachment: # Open PDF file in binary mode
+                    part = MIMEBase("application", "octet-stream")# Add file as application/octet-stream Email client can usually download this automatically as attachment
+                    part.set_payload(attachment.read())
+                    encoders.encode_base64(part)# Encode file in ASCII characters to send by email
+                    part.add_header(# Add header as key/value pair to attachment part
+					    "Content-Disposition",
+					    f"attachment; filename= {filename}",
+				    )
+                message.attach(part)# Add attachment to message and convert message to string
+                text = message.as_string()
+                context = ssl.create_default_context()# Log in to server using secure context and send email
+                with smtplib.SMTP_SSL("smtp.gmail.com", 465, context=context) as server:
+                    server.login(sender_email, password)
+                    server.sendmail(sender_email, receiver_email, text)
 
 def thread(iterator):
     processes = []
