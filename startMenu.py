@@ -1,6 +1,6 @@
 #BitCrack 2 Selection Menu
-import localDB
-import api
+
+
 
 def eula():
     print("[1] You agree that the Owner takes no Responsibility for the actions you perform with this program.")
@@ -20,7 +20,13 @@ while eulaOptions != 0:
         menu()
         menuOptions = int(input("Choose the cracking option to proced with."))
         if menuOptions == 1:
+            import localDB
             exec(open('localDB.py').read())
+            exit
+        elif menuOptions == 2:
+            import api
+            exec(open('api.py').read())
+            exit
     elif eulaOptions == 0:
         print("Wrong answer peon")
         exit
