@@ -34,10 +34,10 @@ except ImportError:
 use_email = input("Do you want to send emails when address is found? Yes or No: ")
 
 if (use_email == 'No' or 'no'):
-   print("No emails will be sent once keys are found but will be logged in the found.txt file.")
+    print("No emails will be sent once keys are found but will be logged in the found.txt file.")
 else:
-   sender_email = input("Type the username you would like to use to send emails through gmail: ")
-   receiver_email = input("Type the email address you would like to receive found BTC: ")
+    sender_email = input("Type the username you would like to use to send emails through gmail: ")
+    receiver_email = input("Type the email address you would like to receive found BTC: ")
 
 def generate_private_key(): 
 	"""
