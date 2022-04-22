@@ -1,24 +1,6 @@
 # BitCrack2 Bitcoin Brute Forcer
 
-try:
-	import os
-	import pickle
-	import hashlib
-	import binascii
-	import email, smtplib, ssl
-	import multiprocessing
-	import base58
-	from ellipticcurve.privateKey import PrivateKey
-	from email import encoders
-	from email.mime.base import MIMEBase
-	from email.mime.multipart import MIMEMultipart
-	from email.mime.text import MIMEText
-
-except ImportError: 
-    import subprocess
-    subprocess.check_call(["python3", '-m', 'pip', 'install', 'base58==1.0.0'])
-    subprocess.check_call(["python3", '-m', 'pip', 'install', 'starkbank-ecdsa==0.1.4'])
-    subprocess.check_call(["python3", '-m', 'pip', 'install', 'requests==2.19.1'])
+import startMenu
 
 DATABASE = r'database/MAR_23_2019/'
 
