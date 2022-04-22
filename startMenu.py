@@ -416,16 +416,16 @@ eula()
 eulaOptions = int(input("Press 1 to Agree or 0 to Exit. "))
 
 while eulaOptions != 0:
-    if eulaOptions == 1:
-        print("Thank you for not being stupid.")
-        menu()
-        menuOptions = int(input("Choose the cracking option to proced with. "))
-        if menuOptions == 1:
+	if eulaOptions == 1:
+		print("Thank you for not being stupid.")
+		menu()
+		menuOptions = int(input("Choose the cracking option to proced with. "))
+		if menuOptions == 1:
 			localDB()
-            exit
-        elif menuOptions == 2:
-            api()
-            exit
-    elif eulaOptions == 0:
-        print("Wrong answer peon")
-        exit
+			exit
+		elif menuOptions == 2:
+			api()
+			exit
+	elif eulaOptions == 0:
+		print("Wrong answer peon")
+		exit
