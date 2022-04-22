@@ -50,13 +50,13 @@ while eulaOptions != 0:
     if eulaOptions == 1:
         print("Thank you for not being stupid.")
         menu()
-        menuOptions = int(input("Choose the cracking option to proced with."))
+        menuOptions = int(input("Choose the cracking option to proced with. "))
         if menuOptions == 1:
-            import localDB
+            #import localDB
             exec(open('localDB.py').read())
             exit
         elif menuOptions == 2:
-            import api
+            #import api
             exec(open('api.py').read())
             exit
     elif eulaOptions == 0:
