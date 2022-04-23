@@ -61,18 +61,18 @@ def urlDownloads():
 		return url
 
 	urls = ["https://github.com/Vuln-Testing/utxodump/raw/master/FEB-07-2020/00.pickle",
-        "https://github.com/Vuln-Testing/utxodump/raw/master/FEB-07-2020/01.pickle",
-        "https://github.com/Vuln-Testing/utxodump/raw/master/FEB-07-2020/02.pickle",
-        "https://github.com/Vuln-Testing/utxodump/raw/master/FEB-07-2020/03.pickle",
-        "https://github.com/Vuln-Testing/utxodump/raw/master/FEB-07-2020/04.pickle",
-        "https://github.com/Vuln-Testing/utxodump/raw/master/FEB-07-2020/05.pickle",
-        "https://github.com/Vuln-Testing/utxodump/raw/master/FEB-07-2020/06.pickle",
-        "https://github.com/Vuln-Testing/utxodump/raw/master/FEB-07-2020/07.pickle",
-        "https://github.com/Vuln-Testing/utxodump/raw/master/FEB-07-2020/08.pickle",
-        "https://github.com/Vuln-Testing/utxodump/raw/master/FEB-07-2020/09.pickle",
-        "https://github.com/Vuln-Testing/utxodump/raw/master/FEB-07-2020/10.pickle",
-        "https://github.com/Vuln-Testing/utxodump/raw/master/FEB-07-2020/11.pickle"
-        ]
+			"https://github.com/Vuln-Testing/utxodump/raw/master/FEB-07-2020/01.pickle",
+			"https://github.com/Vuln-Testing/utxodump/raw/master/FEB-07-2020/02.pickle",
+			"https://github.com/Vuln-Testing/utxodump/raw/master/FEB-07-2020/03.pickle",
+			"https://github.com/Vuln-Testing/utxodump/raw/master/FEB-07-2020/04.pickle",
+			"https://github.com/Vuln-Testing/utxodump/raw/master/FEB-07-2020/05.pickle",
+			"https://github.com/Vuln-Testing/utxodump/raw/master/FEB-07-2020/06.pickle",
+			"https://github.com/Vuln-Testing/utxodump/raw/master/FEB-07-2020/07.pickle",
+			"https://github.com/Vuln-Testing/utxodump/raw/master/FEB-07-2020/08.pickle",
+			"https://github.com/Vuln-Testing/utxodump/raw/master/FEB-07-2020/09.pickle",
+			"https://github.com/Vuln-Testing/utxodump/raw/master/FEB-07-2020/10.pickle",
+			"https://github.com/Vuln-Testing/utxodump/raw/master/FEB-07-2020/11.pickle"
+			]
 	# Run 5 multiple threads. Each call will take the next element in urls list
 	results = ThreadPool(5).imap_unordered(download_url, urls)
 	for r in results:
