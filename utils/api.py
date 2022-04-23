@@ -1,113 +1,76 @@
 try:
     import sys
     import os
-    import pickle
     import time
     import hashlib
     import binascii
     import multiprocessing
-    import time
-    import email, smtplib, ssl
-    from ellipticcurve.privateKey import PrivateKey
     from multiprocessing import Process, Queue
     from multiprocessing.pool import ThreadPool
-    from email import encoders
-    from email.mime.base import MIMEBase
-    from email.mime.multipart import MIMEMultipart
-    from email.mime.text import MIMEText
     import threading
+    import base58
+    import ecdsa
     import requests
     from bitcoin import *
     import random
 
 except ImportError: 
-	import subprocess
-	subprocess.check_call(["python3", '-m', 'pip', 'install', 'base58==1.0.0'])
-	subprocess.check_call(["python3", '-m', 'pip', 'install', 'ecdsa==0.13'])
-	subprocess.check_call(["python3", '-m', 'pip', 'install', 'requests==2.19.1'])
-	import base58
-	import ecdsa
-	import requests
+    import subprocess
+    subprocess.check_call(["python3", '-m', 'pip', 'install', 'base58==1.0.0'])
+    subprocess.check_call(["python3", '-m', 'pip', 'install', 'ecdsa==0.13'])
+    subprocess.check_call(["python3", '-m', 'pip', 'install', 'requests==2.19.1'])
+    import base58
+    import ecdsa
+    import requests
 
-use_email = input("Do you want to send emails when address is found? Yes or No: ")
+def generate_private_key():
+    low  = 0x1 # starting point
+    high = 0x10000 # ending point
 
-if (use_email == 'No' or 'no' or 'N' or 'n'):
-    print("No emails will be sent once keys are found but will be logged in the found.txt file.")
-    time.sleep(5)
-else:
-    sender_email = input("Type the username you would like to use to send emails through gmail: ")
-    receiver_email = input("Type the email address you would like to receive found BTC: ")
-    time.sleep(5)
+    while True:
 
-def generate_private_key(): 
-    """
-    Generate a random 32-byte hex integer which serves as a randomly 
-    generated Bitcoin private key.
-    Average Time: 0.0000061659 seconds
-    """
-    return binascii.hexlify(os.urandom(32)).decode('utf-8').upper()
+     ran = random.randrange(low,high,1)
 
-def private_key_to_public_key(private_key):
-    """
-    Accept a hex private key and convert it to its respective public key. 
-    Because converting a private key to a public key requires SECP256k1 ECDSA 
-    signing, this function is the most time consuming and is a bottleneck in 
-    the overall speed of the program.
-    Average Time: 0.0031567731 seconds
-    """
-    pk = PrivateKey().fromString(bytes.fromhex(private_key))
-    return '04' + pk.publicKey().toString().hex().upper()
-
-def public_key_to_address(public_key):
-    """
-    Accept a public key and convert it to its resepective P2PKH wallet address.
-    Average Time: 0.0000801390 seconds
-    """
-    output = []
-    alphabet = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz'
-    var = hashlib.new('ripemd160')
-    encoding = binascii.unhexlify(public_key.encode())
-    var.update(hashlib.sha256(encoding).digest())
-    var_encoded = ('00' + var.hexdigest()).encode()
-    digest = hashlib.sha256(binascii.unhexlify(var_encoded)).digest()
-    var_hex = '00' + var.hexdigest() + hashlib.sha256(digest).hexdigest()[0:8]
-    count = [char != '0' for char in var_hex].index(True) // 2
-    n = int(var_hex, 16)
-    while n > 0:
-	    n, remainder = divmod(n, 58)
-	    output.append(alphabet[remainder])
-    for i in range(count): output.append(alphabet[0])
-    return ''.join(output[::-1])
+     myhex = "%064x" % ran
+     myhex = myhex[:64]
+     private_key = myhex
+     return private_key
 
 def private_key_to_WIF(private_key):
-    """
-    Convert the hex private key into Wallet Import Format for easier wallet 
-    importing. This function is only called if a wallet with a balance is 
-    found. Because that event is rare, this function is not significant to the 
-    main pipeline of the program and is not timed.
-    """
-    digest = hashlib.sha256(binascii.unhexlify('80' + private_key)).hexdigest()
-    var = hashlib.sha256(binascii.unhexlify(digest)).hexdigest()
-    var = binascii.unhexlify('80' + private_key + var[0:8])
-    alphabet = chars = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz'
-    value = pad = 0
-    result = ''
-    for i, c in enumerate(var[::-1]): value += 256**i * c
-    while value >= len(alphabet):
-	    div, mod = divmod(value, len(alphabet))
-	    result, value = chars[mod] + result, div
-    result = chars[value] + result
-    for c in var:
-	    if c == 0: pad += 1
-	    else: break
-    return chars[0] * pad + result
+    var80 = "80" + str(private_key) 
+    var = hashlib.sha256(binascii.unhexlify(hashlib.sha256(binascii.unhexlify(var80)).hexdigest())).hexdigest()
+    return str(base58.b58encode(binascii.unhexlify(str(var80) + str(var[0:8]))), 'utf-8')
+
+def private_key_to_public_key(private_key):
+    sign = ecdsa.SigningKey.from_string(binascii.unhexlify(private_key), curve = ecdsa.SECP256k1)
+    return ('04' + binascii.hexlify(sign.verifying_key.to_string()).decode('utf-8'))
+
+def public_key_to_address(public_key):
+    alphabet = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
+    count = 0; val = 0
+    var = hashlib.new('ripemd160')
+    var.update(hashlib.sha256(binascii.unhexlify(public_key.encode())).digest())
+    doublehash = hashlib.sha256(hashlib.sha256(binascii.unhexlify(('00' + var.hexdigest()).encode())).digest()).hexdigest()
+    address = '00' + var.hexdigest() + doublehash[0:8]
+    for char in address:
+        if (char != '0'):
+            break
+        count += 1
+    count = count // 2
+    n = int(address, 16)
+    output = []
+    while (n > 0):
+        n, remainder = divmod (n, 58)
+        output.append(alphabet[remainder])
+    while (val < count):
+        output.append(alphabet[0])
+        val += 1
+    return ''.join(output[::-1])
 
 def get_balance(address):
-    #TODO
-    # Allow for the option between different api hosts
+    
     try:
         response = requests.get("https://sochain.com/api/v2/address/BTC/" + str(address))
-        #response = requests.get("https://chain.api.btc.com/v3/address/" + str(address))
         return float(response.json()['data']['balance']) 
     except:
         return -1
@@ -129,36 +92,17 @@ def worker(queue):
 
 def process(data, balance):
     private_key = data[0]
-    ddress = data[1]
+    address = data[1]
     if (balance == 0.00000000):
         print("{:<34}".format(str(address)) + " : " + str(balance))
     if (balance > 0.00000000):
         file = open("found.txt","a")
         file.write("address: " + str(address) + "\n" +
-                    "private key: " + str(private_key) + "\n" +
-                    "WIF private key: " + str(private_key_to_WIF(private_key)) + "\n" +
-                    "public key: " + str(private_key_to_public_key(private_key)).upper() + "\n" +
-                    "balance: " + str(balance) + "\n\n")
+                   "private key: " + str(private_key) + "\n" +
+                   "WIF private key: " + str(private_key_to_WIF(private_key)) + "\n" +
+                   "public key: " + str(private_key_to_public_key(private_key)).upper() + "\n" +
+                   "balance: " + str(balance) + "\n\n")
         file.close()
-        if (use_email != 'No' or 'no' or 'N' or 'n'):
-            subject = "Found Some BTC"
-            body = "Attached is txt file with address info"
-            message.attach(MIMEText(body, "plain"))
-            filename = "found.txt"  # In same directory as script
-            with open(filename, "rb") as attachment: # Open PDF file in binary mode
-                    part = MIMEBase("application", "octet-stream")# Add file as application/octet-stream Email client can usually download this automatically as attachment
-                    part.set_payload(attachment.read())
-                    encoders.encode_base64(part)# Encode file in ASCII characters to send by email
-                    part.add_header(# Add header as key/value pair to attachment part
-					    "Content-Disposition",
-					    f"attachment; filename= {filename}",
-				    )
-                    message.attach(part)# Add attachment to message and convert message to string
-                    text = message.as_string()
-                    context = ssl.create_default_context()# Log in to server using secure context and send email
-                    with smtplib.SMTP_SSL("smtp.gmail.com", 465, context=context) as server:
-                        server.login(sender_email, password)
-                        server.sendmail(sender_email, receiver_email, text)
 
 def thread(iterator):
     processes = []
