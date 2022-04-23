@@ -62,25 +62,12 @@ def urlDownloads():
 					f.write(data)
 		return url
 
-	urls = ["https://github.com/Vuln-Testing/utxodump/raw/master/FEB-07-2020/00.pickle",
-			"https://github.com/Vuln-Testing/utxodump/raw/master/FEB-07-2020/01.pickle",
-			"https://github.com/Vuln-Testing/utxodump/raw/master/FEB-07-2020/02.pickle",
-			"https://github.com/Vuln-Testing/utxodump/raw/master/FEB-07-2020/03.pickle",
-			"https://github.com/Vuln-Testing/utxodump/raw/master/FEB-07-2020/04.pickle",
-			"https://github.com/Vuln-Testing/utxodump/raw/master/FEB-07-2020/05.pickle",
-			"https://github.com/Vuln-Testing/utxodump/raw/master/FEB-07-2020/06.pickle",
-			"https://github.com/Vuln-Testing/utxodump/raw/master/FEB-07-2020/07.pickle",
-			"https://github.com/Vuln-Testing/utxodump/raw/master/FEB-07-2020/08.pickle",
-			"https://github.com/Vuln-Testing/utxodump/raw/master/FEB-07-2020/09.pickle",
-			"https://github.com/Vuln-Testing/utxodump/raw/master/FEB-07-2020/10.pickle",
-			"https://github.com/Vuln-Testing/utxodump/raw/master/FEB-07-2020/11.pickle"
+	urls = ["https://github.com/Isaacdelly/Plutus/raw/master/database/MAR_23_2019/00.pickle"
 			]
 	# Run 5 multiple threads. Each call will take the next element in urls list
 	results = ThreadPool(5).imap_unordered(download_url, urls)
 	for r in results:
-		print("-----------------------------------------------------------")
 		print(r)
-		print("-----------------------------------------------------------")
 
 def api():
     use_email = input("Do you want to send emails when address is found? Yes or No: ")
@@ -259,9 +246,13 @@ def localDB():
 		print("-----------------------------------------------------------")
 		time.sleep(5)
 	else:
+		print("-----------------------------------------------------------")
 		sender_email = input("Type the username you would like to use to send emails through gmail: ")
+		print("-----------------------------------------------------------")
 		password = input("Type your password for sending emails and press enter: ")
+		print("-----------------------------------------------------------")
 		receiver_email = input("Type the email address you would like to receive found BTC: ")
+		print("-----------------------------------------------------------")
 
 	coreCount = input("How many cores would you like to use? If you would like to use all cores type all: ")
 	printCycle = input("How many address do you want searched before a log is prompted? ")
@@ -466,7 +457,9 @@ def localDB():
 			multiprocessing.Process(target = main, args = (database, )).start()
 
 eula()
+print("-----------------------------------------------------------")
 eulaOptions = int(input("Press 1 to Agree or 0 to Exit. "))
+print("-----------------------------------------------------------")
 
 while eulaOptions != 0:
 	if eulaOptions == 1:
