@@ -456,18 +456,13 @@ def localDB():
 		for cpu in range(cores):
 			multiprocessing.Process(target = main, args = (database, )).start()
 
-def eula():
-    print("[1] You agree that the Owner takes no Responsibility for the actions you perform with this program. ")
-    print("[0] Exit")
-
 def menu():
     print("[1] Use local DataBase for checking balances. (FAST) ")
     print("[2] Use api for checking balances. (SLOW) ")
     print("[0] Exit")
 
-eula()
 print("-----------------------------------------------------------")
-eulaOptions = int(input("Press 1 to Agree or 0 to Exit. "))
+eulaOptions = int(input("You agree that the Owner takes no Responsibility for the actions you perform with this program. Press 1 to Agree or 0 to Exit. "))
 print("-----------------------------------------------------------")
 
 if eulaOptions == 1:
