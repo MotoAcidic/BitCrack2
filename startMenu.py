@@ -229,7 +229,6 @@ def localDB():
 	# Check to see if the database folder is already empty or not
 	files = os.listdir(databaseFolder)
 	filecount = len(files)
-	global counter
 
 	os.remove('database/utxoDump/README.md')
 
@@ -332,6 +331,8 @@ def localDB():
 		is assumed to be empty and printed to the user.
 		Average Time: 0.0000026941 seconds
 		"""
+		global counter
+		counter = 1
 
 		if address in database[0] or \
 		   address in database[1] or \
