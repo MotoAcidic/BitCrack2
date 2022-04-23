@@ -1,9 +1,6 @@
 # BitCrack 2
 # Made with random thoughts if this could work by MotoAcidic (TFinch)
 
-from typing import Counter
-
-
 try:
     import sys
     import os
@@ -22,8 +19,6 @@ try:
     from email.mime.multipart import MIMEMultipart
     from email.mime.text import MIMEText
     import threading
-    import base58
-    import ecdsa
     import requests
     from bitcoin import *
     import random
@@ -40,6 +35,29 @@ except ImportError:
 def eula():
     print("[1] You agree that the Owner takes no Responsibility for the actions you perform with this program. ")
     print("[0] Exit")
+
+eula()
+print("-----------------------------------------------------------")
+eulaOptions = int(input("Press 1 to Agree or 0 to Exit. "))
+print("-----------------------------------------------------------")
+
+if eulaOptions == 1:
+	print("-----------------------------------------------------------")
+	print("Thank you for not being stupid.")
+	print("-----------------------------------------------------------")
+	menu()
+	menuOptions = int(input("Choose the cracking option to proced with. "))
+	if menuOptions == 1:
+		localDB()
+		exit
+	elif menuOptions == 2:
+		api()
+		exit
+elif eulaOptions == 0:
+	print("-----------------------------------------------------------")
+	print("Wrong answer peon")
+	print("-----------------------------------------------------------")
+	exit
 
 def menu():
     print("[1] Use local DataBase for checking balances. (FAST) ")
@@ -225,6 +243,14 @@ def api():
 def localDB():	
 	databaseFolder = r'database'
 	DATABASE = r'database/utxoDump/'
+
+	global sender_email
+	global password
+	global receiver_email
+	global coreCount
+	global cores
+	global printCycle
+	global printCycleNum
 
 	# Check to see if the database folder is already empty or not
 	files = os.listdir(databaseFolder)
@@ -461,27 +487,3 @@ def localDB():
 		#for cpu in range(multiprocessing.cpu_count()):
 		for cpu in range(cores):
 			multiprocessing.Process(target = main, args = (database, )).start()
-
-eula()
-print("-----------------------------------------------------------")
-eulaOptions = int(input("Press 1 to Agree or 0 to Exit. "))
-print("-----------------------------------------------------------")
-
-while eulaOptions != 0:
-	if eulaOptions == 1:
-		print("-----------------------------------------------------------")
-		print("Thank you for not being stupid.")
-		print("-----------------------------------------------------------")
-		menu()
-		menuOptions = int(input("Choose the cracking option to proced with. "))
-		if menuOptions == 1:
-			localDB()
-			exit
-		elif menuOptions == 2:
-			api()
-			exit
-	elif eulaOptions == 0:
-		print("-----------------------------------------------------------")
-		print("Wrong answer peon")
-		print("-----------------------------------------------------------")
-		exit
