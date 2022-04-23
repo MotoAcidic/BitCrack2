@@ -19,22 +19,23 @@ print("-----------------------------------------------------------")
 eulaOptions = int(input("Press 1 to Agree or 0 to Exit. "))
 print("-----------------------------------------------------------")
 
-while eulaOptions != 0:
-	if eulaOptions == 1:
-		print("-----------------------------------------------------------")
-		print("Thank you for not being stupid.")
-		print("-----------------------------------------------------------")
-		menu()
-		menuOptions = int(input("Choose the cracking option to proced with. "))
-		if menuOptions == 1:
-			import localDB.py
-			exec(open('utils/localDB.py').read())
-		elif menuOptions == 2:
-			import api.py
-			exec(open('utils/api.py').read())
+if eulaOptions == 1:
+	print("-----------------------------------------------------------")
+	print("Thank you for not being stupid.")
+	print("-----------------------------------------------------------")
+	menu()
+	menuOptions = int(input("Choose the cracking option to proced with. "))
+	if menuOptions == 1:
+		import localDB
+		exec(open('utils/localDB.py').read())
 		exit
-	elif eulaOptions == 0:
-		print("-----------------------------------------------------------")
-		print("Wrong answer peon")
-		print("-----------------------------------------------------------")
+	elif menuOptions == 2:
+		import api
+		exec(open('utils/api.py').read())
 		exit
+	exit
+elif eulaOptions == 0:
+	print("-----------------------------------------------------------")
+	print("Wrong answer peon")
+	print("-----------------------------------------------------------")
+	exit
