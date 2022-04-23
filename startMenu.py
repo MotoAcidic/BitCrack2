@@ -59,8 +59,8 @@ def urlDownloads():
 	  r = requests.get(url, stream=True)
 	  if r.status_code == requests.codes.ok:
 		  with open(location + file_name, 'wb') as f:
-		  for data in r:
-			f.write(data)
+			for data in r:
+				f.write(data)
 	  return url
  
  
