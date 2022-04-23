@@ -239,7 +239,7 @@ def localDB():
 	files = os.listdir(databaseFolder)
 	filecount = len(files)
 
-	if filecount == 1:
+	if filecount == 2:
 		print("Looks like pickle rick is missing lets go download it. ")
 		urlDownloads()
 
