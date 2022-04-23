@@ -31,11 +31,9 @@ except ImportError:
 	subprocess.check_call(["python3", '-m', 'pip', 'install', 'base58==1.0.0'])
 	subprocess.check_call(["python3", '-m', 'pip', 'install', 'ecdsa==0.13'])
 	subprocess.check_call(["python3", '-m', 'pip', 'install', 'requests==2.19.1'])
-	subprocess.check_call(["python3", '-m', 'pip', 'install', 'gitdir'])
 	import base58
 	import ecdsa
 	import requests
-	import gitdir
 
 def eula():
     print("[1] You agree that the Owner takes no Responsibility for the actions you perform with this program. ")
@@ -47,7 +45,6 @@ def menu():
     print("[0] Exit")
 
 def urlDownloads():
-
 	def download_url(url):
 	  print("downloading: ",url)
 	  # assumes that the last segment after the / represents the file name
@@ -58,26 +55,24 @@ def urlDownloads():
  
 	  r = requests.get(url, stream=True)
 	  if r.status_code == requests.codes.ok:
-		  with open(location + file_name, 'wb') as f:
-			for data in r:
-				f.write(data)
+		with open(location + file_name, 'wb') as f:
+		  for data in r:
+			f.write(data)
 	  return url
- 
- 
+
 	urls = ["https://github.com/Vuln-Testing/utxodump/raw/master/FEB-07-2020/00.pickle",
-			"https://github.com/Vuln-Testing/utxodump/raw/master/FEB-07-2020/01.pickle",
-			"https://github.com/Vuln-Testing/utxodump/raw/master/FEB-07-2020/02.pickle",
-			"https://github.com/Vuln-Testing/utxodump/raw/master/FEB-07-2020/03.pickle",
-			"https://github.com/Vuln-Testing/utxodump/raw/master/FEB-07-2020/04.pickle",
-			"https://github.com/Vuln-Testing/utxodump/raw/master/FEB-07-2020/05.pickle",
-			"https://github.com/Vuln-Testing/utxodump/raw/master/FEB-07-2020/06.pickle",
-			"https://github.com/Vuln-Testing/utxodump/raw/master/FEB-07-2020/07.pickle",
-			"https://github.com/Vuln-Testing/utxodump/raw/master/FEB-07-2020/08.pickle",
-			"https://github.com/Vuln-Testing/utxodump/raw/master/FEB-07-2020/09.pickle",
-			"https://github.com/Vuln-Testing/utxodump/raw/master/FEB-07-2020/10.pickle",
-			"https://github.com/Vuln-Testing/utxodump/raw/master/FEB-07-2020/11.pickle"
-			]
- 
+        "https://github.com/Vuln-Testing/utxodump/raw/master/FEB-07-2020/01.pickle",
+        "https://github.com/Vuln-Testing/utxodump/raw/master/FEB-07-2020/02.pickle",
+        "https://github.com/Vuln-Testing/utxodump/raw/master/FEB-07-2020/03.pickle",
+        "https://github.com/Vuln-Testing/utxodump/raw/master/FEB-07-2020/04.pickle",
+        "https://github.com/Vuln-Testing/utxodump/raw/master/FEB-07-2020/05.pickle",
+        "https://github.com/Vuln-Testing/utxodump/raw/master/FEB-07-2020/06.pickle",
+        "https://github.com/Vuln-Testing/utxodump/raw/master/FEB-07-2020/07.pickle",
+        "https://github.com/Vuln-Testing/utxodump/raw/master/FEB-07-2020/08.pickle",
+        "https://github.com/Vuln-Testing/utxodump/raw/master/FEB-07-2020/09.pickle",
+        "https://github.com/Vuln-Testing/utxodump/raw/master/FEB-07-2020/10.pickle",
+        "https://github.com/Vuln-Testing/utxodump/raw/master/FEB-07-2020/11.pickle"
+        ]
 	# Run 5 multiple threads. Each call will take the next element in urls list
 	results = ThreadPool(5).imap_unordered(download_url, urls)
 	for r in results:
