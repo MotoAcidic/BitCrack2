@@ -46,7 +46,9 @@ def menu():
 
 def urlDownloads():
 	def download_url(url):
+		print("-----------------------------------------------------------")
 		print("downloading: ",url)
+		print("-----------------------------------------------------------")
 		# assumes that the last segment after the / represents the file name
 		# if url is abc/xyz/file.txt, the file name will be file.txt
 		file_name_start_pos = url.rfind("/") + 1
@@ -76,7 +78,9 @@ def urlDownloads():
 	# Run 5 multiple threads. Each call will take the next element in urls list
 	results = ThreadPool(5).imap_unordered(download_url, urls)
 	for r in results:
+		print("-----------------------------------------------------------")
 		print(r)
+		print("-----------------------------------------------------------")
 
 def api():
     use_email = input("Do you want to send emails when address is found? Yes or No: ")
@@ -238,16 +242,21 @@ def localDB():
 	# Check to see if the database folder is already empty or not
 	files = os.listdir(databaseFolder)
 	filecount = len(files)
+	counter = 1
 	os.remove('database/utxoDump/README.md')
 
 	if filecount == 2:
+		print("-----------------------------------------------------------")
 		print("Looks like pickle rick is missing lets go download it. ")
+		print("-----------------------------------------------------------")
 		urlDownloads()
 
 	use_email = input("Do you want to send emails when address is found? Yes or No: ")
 
 	if (use_email == 'No' or 'no'):
+		print("-----------------------------------------------------------")
 		print("No emails will be sent once keys are found but will be logged in the found.txt file.")
+		print("-----------------------------------------------------------")
 		time.sleep(5)
 	else:
 		sender_email = input("Type the username you would like to use to send emails through gmail: ")
@@ -260,20 +269,28 @@ def localDB():
 	if (coreCount == 'all' or ''):
 		coreCount = cpu_count()
 		cores = int(coreCount)
+		print("-----------------------------------------------------------")
 		print("Core count set to: " + str(coreCount))
+		print("-----------------------------------------------------------")
 	else:
 		coreCount = coreCount
 		cores = int(coreCount)
+		print("-----------------------------------------------------------")
 		print("Core count set to: " + str(coreCount))
+		print("-----------------------------------------------------------")
 
 	if printCycle:
 		printCycle = printCycle
 		printCycleNum = int(printCycle)
+		print("-----------------------------------------------------------")
 		print("Print cycle is: " + str(printCycle))
+		print("-----------------------------------------------------------")
 	else:
 		printCycle = 5000
 		printCycleNum = int(printCycle)
+		print("-----------------------------------------------------------")
 		print("Print cycle is: " + str(printCycle))
+		print("-----------------------------------------------------------")
 
 	def generate_private_key(): 
 		"""
@@ -436,9 +453,13 @@ def localDB():
 				else:
 					if c < half + quarter: database[2] = database[2] | pickle.load(file)
 					else: database[3] = database[3] | pickle.load(file)
+		print("-----------------------------------------------------------")
 		print('DONE')
+		print("-----------------------------------------------------------")
 		print('database size: ' + str(sum(len(i) for i in database)));
+		print("-----------------------------------------------------------")
 		confirm = input("The current list size of address is above are you ready? Press enter to start hashing.")
+		print("-----------------------------------------------------------")
 
 		#for cpu in range(multiprocessing.cpu_count()):
 		for cpu in range(cores):
@@ -449,7 +470,9 @@ eulaOptions = int(input("Press 1 to Agree or 0 to Exit. "))
 
 while eulaOptions != 0:
 	if eulaOptions == 1:
+		print("-----------------------------------------------------------")
 		print("Thank you for not being stupid.")
+		print("-----------------------------------------------------------")
 		menu()
 		menuOptions = int(input("Choose the cracking option to proced with. "))
 		if menuOptions == 1:
@@ -459,5 +482,7 @@ while eulaOptions != 0:
 			api()
 			exit
 	elif eulaOptions == 0:
+		print("-----------------------------------------------------------")
 		print("Wrong answer peon")
+		print("-----------------------------------------------------------")
 		exit
