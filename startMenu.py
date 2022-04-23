@@ -32,6 +32,15 @@ except ImportError:
 	import ecdsa
 	import requests
 
+def eula():
+    print("[1] You agree that the Owner takes no Responsibility for the actions you perform with this program. ")
+    print("[0] Exit")
+
+def menu():
+    print("[1] Use local DataBase for checking balances. (FAST) ")
+    print("[2] Use api for checking balances. (SLOW) ")
+    print("[0] Exit")
+
 def urlDownloads():
 	def download_url(url):
 		print("downloading: ",url)
@@ -209,7 +218,6 @@ def api():
             exit()
 
 def localDB():	
-	databaseFolder = r'database'
 	DATABASE = r'database/utxoDump/'
 
 	global sender_email
@@ -220,38 +228,16 @@ def localDB():
 	global printCycle
 	global printCycleNum
 
-	# Check to see if the database folder is already empty or not
-	files = os.listdir(databaseFolder)
-	filecount = len(files)
-
-	filePath = 'database/utxoDump/README.md';
-	# As file at filePath is deleted now, so we should check if file exists or not not before deleting them
-	if os.path.exists(filePath):
-		os.remove(filePath)
-	else:
-		print("Can not delete the file as it doesn't exists")
-
-	if filecount == 2:
-		print("-----------------------------------------------------------")
-		print("Looks like pickle rick is missing lets go download it. ")
-		print("-----------------------------------------------------------")
-		urlDownloads()
-
+	counter = 1
 	use_email = input("Do you want to send emails when address is found? Yes or No: ")
 
 	if (use_email == 'No' or 'no'):
-		print("-----------------------------------------------------------")
 		print("No emails will be sent once keys are found but will be logged in the found.txt file.")
-		print("-----------------------------------------------------------")
 		time.sleep(5)
 	else:
-		print("-----------------------------------------------------------")
 		sender_email = input("Type the username you would like to use to send emails through gmail: ")
-		print("-----------------------------------------------------------")
 		password = input("Type your password for sending emails and press enter: ")
-		print("-----------------------------------------------------------")
 		receiver_email = input("Type the email address you would like to receive found BTC: ")
-		print("-----------------------------------------------------------")
 
 	coreCount = input("How many cores would you like to use? If you would like to use all cores type all: ")
 	printCycle = input("How many address do you want searched before a log is prompted? ")
@@ -259,28 +245,20 @@ def localDB():
 	if (coreCount == 'all' or ''):
 		coreCount = cpu_count()
 		cores = int(coreCount)
-		print("-----------------------------------------------------------")
 		print("Core count set to: " + str(coreCount))
-		print("-----------------------------------------------------------")
 	else:
 		coreCount = coreCount
 		cores = int(coreCount)
-		print("-----------------------------------------------------------")
 		print("Core count set to: " + str(coreCount))
-		print("-----------------------------------------------------------")
 
 	if printCycle:
 		printCycle = printCycle
 		printCycleNum = int(printCycle)
-		print("-----------------------------------------------------------")
 		print("Print cycle is: " + str(printCycle))
-		print("-----------------------------------------------------------")
 	else:
 		printCycle = 5000
 		printCycleNum = int(printCycle)
-		print("-----------------------------------------------------------")
 		print("Print cycle is: " + str(printCycle))
-		print("-----------------------------------------------------------")
 
 	def generate_private_key(): 
 		"""
@@ -331,7 +309,6 @@ def localDB():
 		Average Time: 0.0000026941 seconds
 		"""
 		global counter
-		counter = 1
 
 		if address in database[0] or \
 		   address in database[1] or \
@@ -444,41 +421,36 @@ def localDB():
 				else:
 					if c < half + quarter: database[2] = database[2] | pickle.load(file)
 					else: database[3] = database[3] | pickle.load(file)
-		print("-----------------------------------------------------------")
 		print('DONE')
-		print("-----------------------------------------------------------")
 		print('database size: ' + str(sum(len(i) for i in database)));
-		print("-----------------------------------------------------------")
 		confirm = input("The current list size of address is above are you ready? Press enter to start hashing.")
-		print("-----------------------------------------------------------")
+		# To verify the database size, remove the # from the line below
+		# print('database size: ' + str(sum(len(i) for i in database))); quit()
 
 		#for cpu in range(multiprocessing.cpu_count()):
 		for cpu in range(cores):
 			multiprocessing.Process(target = main, args = (database, )).start()
 
-def menu():
-    print("[1] Use local DataBase for checking balances. (FAST) ")
-    print("[2] Use api for checking balances. (SLOW) ")
-    print("[0] Exit")
-
+eula()
 print("-----------------------------------------------------------")
-eulaOptions = int(input("You agree that the Owner takes no Responsibility for the actions you perform with this program. Press 1 to Agree or 0 to Exit. "))
+eulaOptions = int(input("Press 1 to Agree or 0 to Exit. "))
 print("-----------------------------------------------------------")
 
-if eulaOptions == 1:
-	print("-----------------------------------------------------------")
-	print("Thank you for not being stupid.")
-	print("-----------------------------------------------------------")
-	menu()
-	menuOptions = int(input("Choose the cracking option to proced with. "))
-	if menuOptions == 1:
-		localDB()
+while eulaOptions != 0:
+	if eulaOptions == 1:
+		print("-----------------------------------------------------------")
+		print("Thank you for not being stupid.")
+		print("-----------------------------------------------------------")
+		menu()
+		menuOptions = int(input("Choose the cracking option to proced with. "))
+		if menuOptions == 1:
+			localDB()
+			exit
+		elif menuOptions == 2:
+			api()
+			exit
+	elif eulaOptions == 0:
+		print("-----------------------------------------------------------")
+		print("Wrong answer peon")
+		print("-----------------------------------------------------------")
 		exit
-	elif menuOptions == 2:
-		api()
-		exit
-elif eulaOptions == 0:
-	print("-----------------------------------------------------------")
-	print("Wrong answer peon")
-	print("-----------------------------------------------------------")
-	exit
