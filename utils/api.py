@@ -130,7 +130,7 @@ def worker(queue):
         if not queue.empty():
             data = queue.get(block = True)
             balance = get_balance(data[1])
-            process(data, balance
+            process(data, balance)
 
 def process(data, balance):
     private_key = data[0]
