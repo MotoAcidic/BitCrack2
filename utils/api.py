@@ -32,7 +32,7 @@ except ImportError:
 
 use_email = input("Do you want to send emails when address is found? Yes or No: ")
 
-if (use_email == 'No' or 'no'):
+if (use_email == 'No' or 'no' or 'N' or 'n'):
 	print("-----------------------------------------------------------")
 	print("No emails will be sent once keys are found but will be logged in the found.txt file.")
 	print("-----------------------------------------------------------")
@@ -130,7 +130,7 @@ def worker(queue):
         if not queue.empty():
             data = queue.get(block = True)
             balance = get_balance(data[1])
-            process(data, balance)
+            process(data, balance
 
 def process(data, balance):
     private_key = data[0]
@@ -145,38 +145,25 @@ def process(data, balance):
                    "public key: " + str(private_key_to_public_key(private_key)).upper() + "\n" +
                    "balance: " + str(balance) + "\n\n")
         file.close()
-		if (sender_email != 'No' or 'no'):
-			subject = "Found Some BTC"
-			body = "Attached is txt file with address info"
-			# Add body to email
-			message.attach(MIMEText(body, "plain"))
-
-			filename = "found.txt"  # In same directory as script
-
-			# Open PDF file in binary mode
-			with open(filename, "rb") as attachment:
-					# Add file as application/octet-stream
-					# Email client can usually download this automatically as attachment
-					part = MIMEBase("application", "octet-stream")
-					part.set_payload(attachment.read())
-					# Encode file in ASCII characters to send by email    
-			encoders.encode_base64(part)
-
-			# Add header as key/value pair to attachment part
-			part.add_header(
-				"Content-Disposition",
-				f"attachment; filename= {filename}",
-			)
-
-			# Add attachment to message and convert message to string
-			message.attach(part)
-			text = message.as_string()
-
-			# Log in to server using secure context and send email
-			context = ssl.create_default_context()
-			with smtplib.SMTP_SSL("smtp.gmail.com", 465, context=context) as server:
-				server.login(sender_email, password)
-				server.sendmail(sender_email, receiver_email, text)
+        if (use_email != 'No' or 'no' or 'N' or 'n'):
+            subject = "Found Some BTC"
+            body = "Attached is txt file with address info"
+            message.attach(MIMEText(body, "plain"))
+            filename = "found.txt"  # In same directory as script
+            with open(filename, "rb") as attachment: # Open PDF file in binary mode
+                    part = MIMEBase("application", "octet-stream")# Add file as application/octet-stream Email client can usually download this automatically as attachment
+                    part.set_payload(attachment.read())
+                    encoders.encode_base64(part)# Encode file in ASCII characters to send by email
+                    part.add_header(# Add header as key/value pair to attachment part
+					    "Content-Disposition",
+					    f"attachment; filename= {filename}",
+				    )
+                    message.attach(part)# Add attachment to message and convert message to string
+                    text = message.as_string()
+                    context = ssl.create_default_context()# Log in to server using secure context and send email
+                    with smtplib.SMTP_SSL("smtp.gmail.com", 465, context=context) as server:
+                        server.login(sender_email, password)
+                        server.sendmail(sender_email, receiver_email, text)
 
 def thread(iterator):
     processes = []
