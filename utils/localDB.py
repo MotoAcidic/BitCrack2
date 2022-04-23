@@ -54,7 +54,7 @@ if filecount == 2:
 	print("-----------------------------------------------------------")
 	exec(open('download.py').read())
 else:
-	Print("Folder has :" + filecount "Files so no need to download the picke files.")
+	Print("No need to download file since we have this many files in Database: " + filecount)
 
 # Need to remove the place holder readme.md file since it was being used
 # so the folder would show up to have a static download location for the pickle files.
