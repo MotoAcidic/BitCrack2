@@ -273,6 +273,7 @@ def localDB():
 		printCycle = 5000
 		printCycleNum = int(printCycle)
 		print("Print cycle is: " + str(printCycle))
+		os.remove('database/utxoDump/README.md')
 
 	def generate_private_key(): 
 		"""
