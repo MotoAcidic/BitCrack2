@@ -227,6 +227,7 @@ def localDB():
 	global cores
 	global printCycle
 	global printCycleNum
+	global counter
 
 	counter = 1
 	use_email = input("Do you want to send emails when address is found? Yes or No: ")
@@ -308,7 +309,6 @@ def localDB():
 		is assumed to be empty and printed to the user.
 		Average Time: 0.0000026941 seconds
 		"""
-		global counter
 
 		if address in database[0] or \
 		   address in database[1] or \
