@@ -238,6 +238,7 @@ def localDB():
 	# Check to see if the database folder is already empty or not
 	files = os.listdir(databaseFolder)
 	filecount = len(files)
+	os.remove('database/utxoDump/README.md')
 
 	if filecount == 2:
 		print("Looks like pickle rick is missing lets go download it. ")
@@ -273,7 +274,6 @@ def localDB():
 		printCycle = 5000
 		printCycleNum = int(printCycle)
 		print("Print cycle is: " + str(printCycle))
-		os.remove('database/utxoDump/README.md')
 
 	def generate_private_key(): 
 		"""
