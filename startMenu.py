@@ -230,7 +230,7 @@ def localDB():
 	files = os.listdir(databaseFolder)
 	filecount = len(files)
 
-	os.remove('database/utxoDump/README.md')
+	#os.remove('database/utxoDump/README.md')
 
 	if filecount == 2:
 		print("-----------------------------------------------------------")
