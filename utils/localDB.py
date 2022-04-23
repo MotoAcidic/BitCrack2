@@ -19,7 +19,6 @@ try:
     from bitcoin import *
     import random
 	import sys
-	sys.path.append('utils/')
 
 except ImportError: 
 	import subprocess
@@ -30,17 +29,17 @@ except ImportError:
 	import ecdsa
 	import requests
 
+sys.path.append('utils/')
+databaseFolder = r'database'
+DATABASE = r'database/utxoDump/'
 
-	databaseFolder = r'database'
-	DATABASE = r'database/utxoDump/'
-
-	global sender_email
-	global password
-	global receiver_email
-	global coreCount
-	global cores
-	global printCycle
-	global printCycleNum
+global sender_email
+global password
+global receiver_email
+global coreCount
+global cores
+global printCycle
+global printCycleNum
 
 # Check to see if the database folder is already empty or not
 files = os.listdir(databaseFolder)
