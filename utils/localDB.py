@@ -46,17 +46,22 @@ files = os.listdir(databaseFolder)
 filecount = len(files)
 
 filePath = 'database/utxoDump/README.md';
-# As file at filePath is deleted now, so we should check if file exists or not not before deleting them
-if os.path.exists(filePath):
-	os.remove(filePath)
-else:
-	print("Can not delete the file as it doesn't exists")
 
+# Need to check how many files exist in the database folder
 if filecount == 2:
 	print("-----------------------------------------------------------")
 	print("Looks like pickle rick is missing lets go download it. ")
 	print("-----------------------------------------------------------")
-	execFile(donwnload.py)
+	exec(open('download.py').read())
+else:
+	Print("Folder has :" + filecount "Files so no need to download the picke files.")
+
+# Need to remove the place holder readme.md file since it was being used
+# so the folder would show up to have a static download location for the pickle files.
+if os.path.exists(filePath):
+	os.remove(filePath)
+else:
+	print("Can not delete the file as it doesn't exists")
 
 use_email = input("Do you want to send emails when address is found? Yes or No: ")
 
