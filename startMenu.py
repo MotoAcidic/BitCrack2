@@ -1,7 +1,7 @@
 # BitCrack 2
 # Made with random thoughts if this could work by MotoAcidic (TFinch)
 
-    import os
+import os
 
 def eula():
     print("[1] You agree that the Owner takes no Responsibility for the actions you perform with this program. ")
@@ -25,10 +25,10 @@ while eulaOptions != 0:
 		menu()
 		menuOptions = int(input("Choose the cracking option to proced with. "))
 		if menuOptions == 1:
-			execFile(utils/localDB.py)
+			exec(open('utils/localDB.py').read())
 			exit
 		elif menuOptions == 2:
-			execFile(utils/api.py)
+			exec(open('utils/api.py').read())
 			exit
 	elif eulaOptions == 0:
 		print("-----------------------------------------------------------")
