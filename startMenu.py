@@ -1,6 +1,9 @@
 # BitCrack 2
 # Made with random thoughts if this could work by MotoAcidic (TFinch)
 
+from typing import Counter
+
+
 try:
     import sys
     import os
@@ -226,7 +229,8 @@ def localDB():
 	# Check to see if the database folder is already empty or not
 	files = os.listdir(databaseFolder)
 	filecount = len(files)
-	counter = 1
+	global counter
+
 	os.remove('database/utxoDump/README.md')
 
 	if filecount == 2:
