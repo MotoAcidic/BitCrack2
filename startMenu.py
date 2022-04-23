@@ -1,6 +1,9 @@
 # BitCrack 2
 # Made with random thoughts if this could work by MotoAcidic (TFinch)
 
+from typing import Counter
+
+
 try:
     import sys
     import os
@@ -24,7 +27,6 @@ try:
     import requests
     from bitcoin import *
     import random
-    import os
 
 except ImportError: 
 	import subprocess
@@ -46,9 +48,7 @@ def menu():
 
 def urlDownloads():
 	def download_url(url):
-		print("-----------------------------------------------------------")
 		print("downloading: ",url)
-		print("-----------------------------------------------------------")
 		# assumes that the last segment after the / represents the file name
 		# if url is abc/xyz/file.txt, the file name will be file.txt
 		file_name_start_pos = url.rfind("/") + 1
@@ -331,7 +331,6 @@ def localDB():
 		is assumed to be empty and printed to the user.
 		Average Time: 0.0000026941 seconds
 		"""
-		global counter
 
 		if address in database[0] or \
 		   address in database[1] or \
@@ -381,7 +380,7 @@ def localDB():
 						server.login(sender_email, password)
 						server.sendmail(sender_email, receiver_email, text)
 		else:
-			counter = counter + 1
+			counter = Counter + 1
 			#print(str(address), str(private_key_to_WIF(private_key)), str(counter))
 
 		if (counter % printCycleNum) == 0:
