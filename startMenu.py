@@ -1,9 +1,6 @@
 # BitCrack 2
 # Made with random thoughts if this could work by MotoAcidic (TFinch)
 
-from typing import Counter
-
-
 try:
     import sys
     import os
@@ -380,7 +377,7 @@ def localDB():
 						server.login(sender_email, password)
 						server.sendmail(sender_email, receiver_email, text)
 		else:
-			counter = Counter + 1
+			counter = counter + 1
 			#print(str(address), str(private_key_to_WIF(private_key)), str(counter))
 
 		if (counter % printCycleNum) == 0:
