@@ -26,10 +26,9 @@ while eulaOptions != 0:
 		menuOptions = int(input("Choose the cracking option to proced with. "))
 		if menuOptions == 1:
 			exec(open('utils/localDB.py').read())
-			exit
 		elif menuOptions == 2:
 			exec(open('utils/api.py').read())
-			exit
+		exit
 	elif eulaOptions == 0:
 		print("-----------------------------------------------------------")
 		print("Wrong answer peon")
