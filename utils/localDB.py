@@ -1,5 +1,4 @@
 try:
-    import sys
     import os
     import pickle
     import time
@@ -19,6 +18,8 @@ try:
     import requests
     from bitcoin import *
     import random
+	import sys
+	sys.path.append('utils/')
 
 except ImportError: 
 	import subprocess
@@ -52,7 +53,8 @@ if filecount == 2:
 	print("-----------------------------------------------------------")
 	print("Looks like pickle rick is missing lets go download it. ")
 	print("-----------------------------------------------------------")
-	exec(open('download.py').read())
+	import download
+	exec(open('utiils/download.py').read())
 else:
 	Print("No need to download file since we have this many files in Database: " + filecount)
 
