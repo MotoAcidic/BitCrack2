@@ -31,9 +31,18 @@ def download_url(url):
 				f.write(data)
 	return url
 
-urls = ["https://github.com/Isaacdelly/Plutus/raw/master/database/MAR_23_2019/00.pickle"
+urls2019 = ["https://github.com/Isaacdelly/Plutus/raw/master/database/MAR_23_2019/00.pickle",
+			"https://github.com/Isaacdelly/Plutus/raw/master/database/MAR_23_2019/01.pickle",
+			"https://github.com/Isaacdelly/Plutus/raw/master/database/MAR_23_2019/02.pickle",
+			"https://github.com/Isaacdelly/Plutus/raw/master/database/MAR_23_2019/03.pickle",
+			"https://github.com/Isaacdelly/Plutus/raw/master/database/MAR_23_2019/04.pickle",
+			"https://github.com/Isaacdelly/Plutus/raw/master/database/MAR_23_2019/05.pickle",
+			"https://github.com/Isaacdelly/Plutus/raw/master/database/MAR_23_2019/06.pickle",
+			"https://github.com/Isaacdelly/Plutus/raw/master/database/MAR_23_2019/07.pickle",
+			"https://github.com/Isaacdelly/Plutus/raw/master/database/MAR_23_2019/08.pickle",
+			"https://github.com/Isaacdelly/Plutus/raw/master/database/MAR_23_2019/09.pickle"
 		]
 # Run 5 multiple threads. Each call will take the next element in urls list
-results = ThreadPool(5).imap_unordered(download_url, urls)
+results = ThreadPool(5).imap_unordered(download_url, urls2019)
 for r in results:
 	print(r)
