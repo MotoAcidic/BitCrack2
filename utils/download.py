@@ -8,6 +8,7 @@ try:
     from multiprocessing.pool import ThreadPool
     import threading
     import requests
+	
 
 
 except ImportError: 
@@ -15,23 +16,11 @@ except ImportError:
 	subprocess.check_call(["python3", '-m', 'pip', 'install', 'requests==2.19.1'])
 	import requests
 
+from tqdm import tqdm
+from urllib.parse import urlparse
+import enlighten
 
-def download_url(url):
-	print("downloading: ",url)
-	# assumes that the last segment after the / represents the file name
-	# if url is abc/xyz/file.txt, the file name will be file.txt
-	file_name_start_pos = url.rfind("/") + 1
-	file_name = url[file_name_start_pos:]
-	location = 'database/utxoDump/'
- 
-	r = requests.get(url, stream=True)
-	if r.status_code == requests.codes.ok:
-		with open(location + file_name, 'wb') as f:
-			for data in r:
-				f.write(data)
-	return url
-
-urls2019 = ["https://github.com/Isaacdelly/Plutus/raw/master/database/MAR_23_2019/00.pickle",
+url = ["https://github.com/Isaacdelly/Plutus/raw/master/database/MAR_23_2019/00.pickle",
 			"https://github.com/Isaacdelly/Plutus/raw/master/database/MAR_23_2019/01.pickle",
 			"https://github.com/Isaacdelly/Plutus/raw/master/database/MAR_23_2019/02.pickle",
 			"https://github.com/Isaacdelly/Plutus/raw/master/database/MAR_23_2019/03.pickle",
@@ -42,7 +31,21 @@ urls2019 = ["https://github.com/Isaacdelly/Plutus/raw/master/database/MAR_23_201
 			"https://github.com/Isaacdelly/Plutus/raw/master/database/MAR_23_2019/08.pickle",
 			"https://github.com/Isaacdelly/Plutus/raw/master/database/MAR_23_2019/09.pickle"
 		]
-# Run 5 multiple threads. Each call will take the next element in urls list
-results = ThreadPool(5).imap_unordered(download_url, urls2019)
-for r in results:
-	print(r)
+
+# Should be one global variable
+MANAGER = enlighten.get_manager()
+
+a = urlparse(url)
+fname = os.path.basename(a.path)
+location = 'database/utxoDump/'
+
+r = requests.get.getlist(url)
+assert r.status_code == 200, r.status_code
+dlen = int(r.headers.get('Content-Length', '0')) or None
+
+with MANAGER.counter(color = 'green', total = dlen and math.ceil(dlen / 2 ** 20), unit = 'MiB', leave = False) as ctr, \
+     open(fname, 'wb', buffering = 2 ** 24) as f:
+    for chunk in r.iter_content(chunk_size = 2 ** 20):
+        print(chunk[-16:].hex().upper())
+        f.write(chunk)
+        ctr.update()
