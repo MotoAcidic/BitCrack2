@@ -1,86 +1,178 @@
-# Plutus Bitcoin Brute Forcer
+# BitCrack2
 
-A Bitcoin wallet collider that brute forces random wallet addresses
+A bounded-range Bitcoin private key search tool, built for working on the
+[Bitcoin puzzle transaction](https://privatekeys.pw/puzzles/bitcoin-puzzle-tx)
+(the "1000 BTC puzzle") rather than brute-forcing the entire keyspace against
+a database of funded addresses.
 
-# Like This Project? Give It A Star
+Puzzle N's private key lies in `[2^(N-1), 2^N - 1]`. This tool searches a
+range like that against one or more known target addresses (or raw hash160
+values), using multiple worker threads across your CPU cores.
 
-[![](https://img.shields.io/github/stars/Isaacdelly/Plutus.svg)](https://github.com/Isaacdelly/Plutus)
+## Reality check
 
-# Dependencies
+Puzzle #71 alone is a 2^70-key range - about 1.18 x 10^21 keys. On CPU, this
+tool does roughly 25-70 microseconds per key per core (measured via the
+native `secp256k1` bindings' EC point-add operation), so even a 64-core
+machine covers on the order of 1-3 million keys/sec. That's
+nowhere close to exhaustively covering a 2^70+ range in any human timescale.
+This is a CPU lottery-odds tool: useful for learning, for verifying candidate
+keys, for small/already-narrowed ranges, or for contributing a slice of a
+larger coordinated/distributed effort - not a realistic solo cracker for the
+higher puzzle numbers.
 
-<a href="https://www.python.org/downloads/">Python 3.6</a> or higher
+Check a live tracker (e.g. [privatekeys.pw/puzzles/bitcoin-puzzle-tx](https://privatekeys.pw/puzzles/bitcoin-puzzle-tx))
+for which puzzles are currently solved/unsolved before investing real time -
+that status changes over time and isn't hardcoded here.
 
-Python modules listed in the <a href="/requirements.txt">requirements.txt<a/>
-  
-Minimum <a href="#memory-consumption">RAM requirements</a>
+## Install
 
-# Installation
+Requires Node.js 16+.
 
+```bash
+npm install
 ```
-$ git clone https://github.com/MotoAcidic/BitCrack2.git BitCrack2
 
-$ cd BitCrack2 && pip3 install -r requirements.txt
+`secp256k1` ships prebuilt native bindings (libsecp256k1) for win32-x64,
+linux-x64 (glibc and musl) and darwin-arm64, so no compiler/build toolchain
+is needed on Windows or on a Linux server.
+
+## Usage
+
+```bash
+node bin/solve.js --puzzle 71 [options]
+node bin/solve.js --start <hex> --end <hex> --hash160 <hex> [options]
 ```
 
-# Quick Start
+Range (pick one):
 
+- `--puzzle <n>` - search puzzle #n's range: `[2^(n-1), 2^n - 1]`, and its target address is looked up automatically from `data/puzzles.json` (see [Puzzle data](#puzzle-data) below) - no need to pass `--address` too
+- `--start <hex>` / `--end <hex>` - manual range override
+
+Target (required with `--start`/`--end`; optional with `--puzzle`, since that fills it in automatically):
+
+- `--address <addr>` - P2PKH address to match (repeatable). Overrides the auto-filled address if used together with `--puzzle`.
+- `--hash160 <hex>` - raw hash160 to match, 40 hex chars (repeatable)
+
+Options:
+
+- `--mode <sequential|random>` - search strategy (default: `sequential`)
+- `--workers <n>` - worker threads (default: all CPU cores)
+- `--checkpoint <path>` - checkpoint file (default: `./checkpoint.<puzzle-or-range>.json`)
+- `--resume` - resume from the checkpoint file instead of `--start`
+- `--report-interval <ms>` - progress print / checkpoint-save interval (default: `5000`)
+- `--discord-webhook <url>` - Discord webhook to notify on a match or a worker crash (or set `DISCORD_WEBHOOK_URL` instead, so the URL isn't in shell history/process listings)
+- `--daily-report-interval <ms>` - Discord progress-summary interval (default: `86400000` = 24h)
+
+**Sequential mode** (default) splits the range into one contiguous chunk per
+worker and walks each chunk key-by-key using incremental EC point addition
+(`pubkey + G`) instead of a full scalar multiplication per key - this is what
+makes it fast enough to be worth running, and it's what makes checkpointing
+and resuming exact: each worker just remembers the last key it checked.
+
+**Random mode** has each worker repeatedly sample a random key from the full
+range. No exact resume (there's nothing to resume - it's memoryless), but no
+need to coordinate a range split either.
+
+On a match, full key details are printed and appended to `found.txt`, and all
+workers stop immediately.
+
+## Example
+
+```bash
+node bin/solve.js --puzzle 71 --workers 8
 ```
-$ python3 startMenu.py
+
+## Puzzle data
+
+`data/puzzles.json` has every puzzle's target address (and a `solved` flag),
+sourced from [btcpuzzle.info](https://btcpuzzle.info/puzzle)'s own structured
+data and cross-checked programmatically against this tool's own range formula
+(every one of the 160 entries' implied range matched exactly, no duplicate or
+malformed addresses). `solved` is a snapshot from whenever this file was last
+regenerated - it only changes when someone actually solves a puzzle, but
+don't treat it as a live guarantee. If a puzzle you want isn't in the file
+(or you want to refresh solved/unsolved status), just pass `--address`
+manually instead, or regenerate the file from that site's data.
+
+## Checkpointing
+
+Every `--report-interval`, the current position of every worker is written
+to the checkpoint file. If interrupted (Ctrl+C, a crash, a reboot), a final
+checkpoint is saved before exit where possible.
+
+**Resuming is automatic.** Just run the same command again (same
+`--puzzle`/`--start`/`--end`) and it picks up where it left off - it never
+silently rescans a range it already covered just because you forgot a flag:
+
+```bash
+node bin/solve.js --puzzle 71
 ```
 
-# Proof Of Concept
+- `--resume` is optional; it only changes behavior by making the run fail
+  loudly if no checkpoint is found at the expected path (useful if you think
+  you're resuming but e.g. got the `--checkpoint` path wrong).
+- `--fresh` explicitly discards any existing checkpoint and starts over from
+  `--start` - the only way to throw away saved progress.
 
-A private key is a secret number that allows Bitcoins to be spent. If a wallet has Bitcoins in it, then the private key will allow a person to control the wallet and spend whatever balance the wallet has. So this program attempts to find Bitcoin private keys that correlate to wallets with positive balances. However, because it is impossible to know which private keys control wallets with money and which private keys control empty wallets, we have to randomly look at every possible private key that exists and hope to find one that has a balance.
+## Alerts (Discord)
 
-This program is essentially a brute forcing algorithm. It continuously generates random Bitcoin private keys, converts the private keys into their respective wallet addresses, then checks the balance of the addresses. If a wallet with a balance is found, then the private key, public key and wallet address are saved to the text file `plutus.txt` on the user's hard drive. The ultimate goal is to randomly find a wallet with a balance out of the 2<sup>160</sup> possible wallets in existence. 
+This is meant to run unattended for a long time (a lottery ticket, not a
+one-shot job), so it can push updates to a Discord channel via a
+[webhook](https://support.discord.com/hc/en-us/articles/228383668-Intro-to-Webhooks):
 
-# How It Works
+**One webhook for everything (the common case):** set `DISCORD_WEBHOOK_URL`
+once and every puzzle you ever run alerts to that same channel, with no
+per-puzzle setup needed:
 
-Private keys are generated randomly to create a 32 byte hexidecimal string using the cryptographically secure `os.urandom()` function.
+```bash
+# Linux/macOS - add to your shell profile to persist across sessions:
+export DISCORD_WEBHOOK_URL=https://discord.com/api/webhooks/...
+# Windows PowerShell - persists across all future sessions after a restart:
+setx DISCORD_WEBHOOK_URL "https://discord.com/api/webhooks/..."
 
-The private keys are converted into their respective public keys using the `starkbank-ecdsa` Python module. Then the public keys are converted into their Bitcoin wallet addresses using the `binascii` and `hashlib` standard libraries.
+node bin/solve.js --puzzle 71
+node bin/solve.js --puzzle 1
+```
 
-A pre-calculated database of every P2PKH Bitcoin address with a positive balance is included in this project. The generated address is searched within the database, and if it is found that the address has a balance, then the private key, public key and wallet address are saved to the text file `plutus.txt` on the user's hard drive.
+Or pass it inline just for one run: `--discord-webhook https://discord.com/api/webhooks/...`
+(fine for a one-off, but it'll end up in shell history).
 
-This program also utilizes multiprocessing through the `multiprocessing.Process()` function in order to make concurrent calculations.
+**Different webhook per puzzle** (only if you actually want puzzle A and
+puzzle B alerting to different channels - most people won't need this): if you're running several puzzles at once
+(each in its own process) and want them alerting to different channels, copy
+`config/webhooks.example.json` to `config/webhooks.json` and map puzzle
+numbers to webhook URLs:
 
-# Efficiency
+```json
+{
+  "1": "https://discord.com/api/webhooks/.../...",
+  "71": "https://discord.com/api/webhooks/.../..."
+}
+```
 
-It takes `0.0032457721` seconds for this progam to brute force a __single__ Bitcoin address. 
+`config/webhooks.json` is gitignored - it holds secrets (anyone with a
+webhook URL can post into that channel), unlike `data/puzzles.json` which is
+public reference data safe to commit. Precedence when multiple sources are
+configured: `--discord-webhook` > `config/webhooks.json[<puzzle>]` (only
+applies to `--puzzle` runs) > `DISCORD_WEBHOOK_URL`. The startup log line
+("Discord alerts: enabled (via ...)") always shows which one won.
 
-However, through `multiprocessing.Process()` a concurrent process is created for every CPU your computer has. So this program can brute force addresses at a speed of `0.0032457721 ÷ cpu_count()` seconds.
+You get four kinds of messages:
 
-# Database FAQ
+- **Started** - once, at launch, so you immediately know the webhook is wired up correctly (rather than finding out it's broken 24 hours later).
+- **Daily report** - every `--daily-report-interval` (default 24h): elapsed time, keys/sec, cumulative progress through the range (persists across `--resume`s), and - honestly - the rough number of years full coverage would take at the current rate.
+- **Worker crashed** - if a worker thread dies unexpectedly, so you know you're running on fewer cores than you think.
+- **MATCH FOUND** - immediately, if a target is ever hit. The Discord message deliberately does **not** include the private key/WIF - those stay local in `found.txt` only, since a webhook is a third party and a key controlling real BTC shouldn't transit it if avoidable. The alert just tells you to go check `found.txt` on that machine.
 
-An offline database is used to find the balance of generated Bitcoin addresses. Visit <a href="/database/">/database</a> for information.
+The process waits for any in-flight Discord alert to finish sending before it exits (up to ~10s) - otherwise a match found right as the process wraps up could get lost.
 
-# Expected Output
+## Verifying it works
 
-Every time this program checks the balance of a generated address, it will print the result to the user. If an empty wallet is found, then the wallet address will be printed to the terminal. An example is:
+```bash
+npm run selftest
+```
 
->1Kz2CTvjzkZ3p2BQb5x5DX6GEoHX2jFS45
-
-However, if a wallet with a balance is found, then all necessary information about the wallet will be saved to the text file `plutus.txt`. An example is:
-
->hex private key: 5A4F3F1CAB44848B2C2C515AE74E9CC487A9982C9DD695810230EA48B1DCEADD<br/>
->WIF private key: 5JW4RCAXDbocFLK9bxqw5cbQwuSn86fpbmz2HhT9nvKMTh68hjm<br/>
->public key: 04393B30BC950F358326062FF28D194A5B28751C1FF2562C02CA4DFB2A864DE63280CC140D0D540EA1A5711D1E519C842684F42445C41CB501B7EA00361699C320<br/>
->address: 1Kz2CTvjzkZ3p2BQb5x5DX6GEoHX2jFS45<br/>
-
-# Memory Consumption
-
-This program uses approximately 2GB of RAM per CPU. Because this program uses multiprocessing, some data gets shared between threads making it difficult to accurately measure RAM usage.
-
-![Imgur](https://i.imgur.com/9Cq0yf3.png)
-
-The memory consumption stack trace was made by using <a href="https://pypi.org/project/memory-profiler/">mprof</a> to monitor this program brute force 10,000 addresses on a 4 logical processor machine with 8GB of RAM. As a result, 4 child processes were created, each consuming 2100MiB of RAM (~2GB).
-
-# Recent Improvements & TODO
-
-- [X] Fixed typos/formatting
-
-- [ ] Update database
-
-- [ ] Pickle loader
-
-- [ ] Try to fix Memory Error
+Runs the crypto pipeline (privkey -> pubkey -> hash160 -> address/WIF, and
+the incremental point-add path) against known values, including deriving the
+known address for puzzle #1 (private key `1`).

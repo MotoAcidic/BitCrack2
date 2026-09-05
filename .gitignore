@@ -612,3 +612,14 @@ env/Lib/site-packages/pip/_internal/vcs/subversion.py
 env/Lib/site-packages/pip/_internal/vcs/versioncontrol.py
 
 .vs/slnx.sqlite-journal
+
+# Node.js
+node_modules/
+npm-debug.log*
+
+# Search checkpoints (resumable progress files, machine-specific)
+checkpoint.*.json
+
+# Per-puzzle Discord webhook URLs are secrets - never commit the real file.
+# config/webhooks.example.json (no real URLs) is still tracked.
+config/webhooks.json

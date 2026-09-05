@@ -1,0 +1,22 @@
+{
+  "name": "bitcrack2",
+  "version": "2.0.0",
+  "description": "Bounded-range Bitcoin puzzle key search (multi-threaded, CPU)",
+  "license": "MIT",
+  "author": "MotoAcidic (TFinch)",
+  "type": "commonjs",
+  "bin": {
+    "bitcrack2": "bin/solve.js"
+  },
+  "engines": {
+    "node": ">=16"
+  },
+  "scripts": {
+    "selftest": "node test/keys.selftest.js",
+    "solve": "node bin/solve.js"
+  },
+  "dependencies": {
+    "bs58check": "^3.0.1",
+    "secp256k1": "^5.0.2"
+  }
+}
