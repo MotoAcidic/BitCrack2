@@ -215,7 +215,7 @@ one-shot job), so it can push updates to Discord via
 [webhooks](https://support.discord.com/hc/en-us/articles/228383668-Intro-to-Webhooks) -
 **two** of them, deliberately kept separate:
 
-- **Log webhook** - started, daily reports, worker crashes, and each worker coming online. This can get busy (one message per worker thread per run, plus a daily report) - treat it as a log channel, not something you watch closely.
+- **Log webhook** - started, daily reports, worker crashes.
 - **Solved webhook** - MATCH FOUND only. Kept separate on purpose so the one event that actually matters never gets lost in the log channel's volume, and never risks Discord rate-limiting it out.
 
 Configure both in [config/local.json](config/local.example.json) (copy the example file, gitignored, one place for every secret this tool uses - see [Configuration](#configuration) below):
@@ -235,8 +235,7 @@ One webhook pair covers every puzzle/range you ever run - there's no per-puzzle 
 
 You get four kinds of log-webhook messages, plus the one solved-webhook message:
 
-- **Started** - once, at launch, so you immediately know the webhook is wired up correctly (rather than finding out it's broken 24 hours later).
-- **Worker online** - once per worker thread, when it starts up (distributed mode) - not once per zone claimed, which would run into Discord's rate limit over a long-running search (a worker claims a new zone roughly every `--chunk-size`/(keys per sec), repeatedly, for as long as the process runs).
+- **Started** - once, at launch, so you immediately know the webhook is wired up correctly (rather than finding out it's broken 24 hours later) - includes the worker count, so there's no need for a separate per-worker message (which, at high worker counts, would burst past Discord's rate limit right at startup - not a hypothetical, this is exactly what an earlier version of this did).
 - **Daily report** - every `--daily-report-interval` (default 24h): elapsed time, keys/sec, cumulative progress through the range (shared cross-machine progress in distributed mode), and - honestly - the rough number of years full coverage would take at the current rate.
 - **Worker crashed** - if a worker thread dies unexpectedly, so you know you're running on fewer cores than you think.
 - **MATCH FOUND** (solved webhook) - immediately, if a target is ever hit, clearly naming which puzzle/range was solved. The Discord message deliberately does **not** include the private key/WIF - those stay local in `found.txt` only, since a webhook is a third party and a key controlling real BTC shouldn't transit it if avoidable. The alert just tells you to go check `found.txt` on that machine.

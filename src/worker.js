@@ -164,11 +164,10 @@ async function runDistributed() {
   const config = { url: workerData.supabaseUrl, key: workerData.supabaseKey };
   const { runId, workerIdString, leaseSeconds } = workerData;
 
-  // Once per worker coming online, not once per zone - a zone-by-zone log
-  // would run into Discord's rate limit over a long-running search (a
-  // worker claims a new zone roughly every --chunk-size/(keys per sec),
-  // repeatedly, for as long as the process runs).
-  parentPort.postMessage({ type: 'worker-online', workerId, workerIdString });
+  // No per-worker "online" message here - all workers start at the same
+  // instant, so N of them posting individually is both redundant with the
+  // single "Started searching ... N workers" alert main() already sends
+  // and, worse, an instant burst that blows through Discord's rate limit.
 
   while (!stopRequested) {
     let claim;

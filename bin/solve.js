@@ -54,10 +54,10 @@ Options:
                                     Use this after moving to a machine with a different core
                                     count. Requires both an existing checkpoint and --workers.
   --report-interval <ms>          Progress print/checkpoint-save interval (default: 5000)
-  --discord-webhook <url>          Discord "log" webhook: started, daily reports, worker
-                                    crashes, and (distributed mode) each worker coming
-                                    online - not every zone claimed, which would run into
-                                    Discord's rate limit over a long-running search.
+  --discord-webhook <url>          Discord "log" webhook: started, daily reports, and worker
+                                    crashes - not every zone claimed (distributed mode),
+                                    which would run into Discord's rate limit over a
+                                    long-running search.
                                     One webhook for everything you run, not per-puzzle.
                                     Precedence: this flag > config/local.json > DISCORD_WEBHOOK_URL.
   --discord-solved-webhook <url>   Discord webhook for MATCH FOUND only - keep the rare,
@@ -626,8 +626,6 @@ async function main() {
         positions[msg.workerId] = BigInt(msg.current);
       } else if (msg.type === 'found') {
         handleFound(msg);
-      } else if (msg.type === 'worker-online') {
-        alert(`Worker online for ${label}: ${msg.workerIdString}`);
       }
     });
 
