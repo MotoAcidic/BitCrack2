@@ -620,6 +620,7 @@ npm-debug.log*
 # Search checkpoints (resumable progress files, machine-specific)
 checkpoint.*.json
 
-# Per-puzzle Discord webhook URLs are secrets - never commit the real file.
-# config/webhooks.example.json (no real URLs) is still tracked.
-config/webhooks.json
+# Every machine-specific secret (Supabase, Discord webhooks) lives here -
+# never commit the real file. config/local.example.json (no real secrets)
+# is still tracked.
+config/local.json

@@ -3,18 +3,24 @@
 const { parentPort, workerData } = require('worker_threads');
 const keys = require('./keys');
 const { randomBigIntInRange } = require('./random');
+const distributed = require('./distributed');
 
 const PROGRESS_BATCH = 4096;
 
-const { workerId, parts, current, mode, targetHash160s, reportIntervalMs } = workerData;
+const { workerId, mode, targetHash160s, reportIntervalMs, isDistributed } = workerData;
+const targetSet = new Set(targetHash160s);
 
 // Real, contiguous BigInt sub-ranges to process in order (usually 1; more
 // than 1 only for a worker whose assignment straddles a rotation wrap-point
 // or a reshard boundary). random mode gets a single part spanning the full
 // sampling range - it doesn't walk `parts` sequentially like sequential mode.
-const workerParts = parts.map((p) => ({ from: BigInt(p.from), to: BigInt(p.to) }));
-const startBig = BigInt(current);
-const targetSet = new Set(targetHash160s);
+// Not used at all in distributed mode - chunks come from Supabase instead.
+let workerParts;
+let startBig;
+if (!isDistributed) {
+  workerParts = workerData.parts.map((p) => ({ from: BigInt(p.from), to: BigInt(p.to) }));
+  startBig = BigInt(workerData.current);
+}
 
 let stopRequested = false;
 parentPort.on('message', (msg) => {
@@ -25,6 +31,10 @@ parentPort.on('message', (msg) => {
 // to run - a tight synchronous loop would otherwise never see it.
 function yieldToEventLoop() {
   return new Promise((resolve) => setImmediate(resolve));
+}
+
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 function checkMatch(privKeyBigInt, pubKeyCompressed) {
@@ -144,8 +154,59 @@ async function runRandom() {
   }
 }
 
+// Repeatedly claims a chunk from Supabase, scans it, reports it done, and
+// claims the next one - until there's nothing left to claim (the run is
+// solved, possibly by another machine entirely, or fully claimed out) or
+// this worker is told to stop. A crashed/killed process just means this
+// chunk's lease expires and another worker (this machine or another one)
+// picks it up later - no coordination needed beyond the DB itself.
+async function runDistributed() {
+  const config = { url: workerData.supabaseUrl, key: workerData.supabaseKey };
+  const { runId, workerIdString, leaseSeconds } = workerData;
+
+  // Once per worker coming online, not once per zone - a zone-by-zone log
+  // would run into Discord's rate limit over a long-running search (a
+  // worker claims a new zone roughly every --chunk-size/(keys per sec),
+  // repeatedly, for as long as the process runs).
+  parentPort.postMessage({ type: 'worker-online', workerId, workerIdString });
+
+  while (!stopRequested) {
+    let claim;
+    try {
+      claim = await distributed.claimNextChunk(config, runId, workerIdString, leaseSeconds);
+    } catch (err) {
+      parentPort.postMessage({ type: 'distributed-error', workerId, message: `claim failed: ${err.message}` });
+      await sleep(5000);
+      continue;
+    }
+
+    if (!claim) {
+      parentPort.postMessage({ type: 'exhausted', workerId });
+      return;
+    }
+
+    const reportState = { sinceReport: 0, lastReportAt: Date.now() };
+    const outcome = await scanRange(claim.from, claim.to, reportState);
+
+    if (outcome === 'found' || outcome === 'stopped') return; // already reported
+
+    if (reportState.sinceReport > 0) {
+      reportProgress(claim.to, reportState.sinceReport);
+    }
+    try {
+      await distributed.completeChunk(config, claim.claimId, workerIdString);
+    } catch (err) {
+      parentPort.postMessage({ type: 'distributed-error', workerId, message: `completeChunk failed: ${err.message}` });
+      // Not fatal - if this keeps failing the lease will eventually expire
+      // and another worker (or this one) will just redo the chunk.
+    }
+  }
+}
+
 (async () => {
-  if (mode === 'random') {
+  if (isDistributed) {
+    await runDistributed();
+  } else if (mode === 'random') {
     await runRandom();
   } else {
     await runSequential();

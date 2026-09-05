@@ -1,5 +1,0 @@
-{
-  "_comment": "Maps puzzle numbers to a Discord webhook URL. Copy this file to webhooks.json (gitignored - never commit real webhook URLs) and fill in real URLs. Multiple puzzle numbers can share the same webhook. Only used when running with --puzzle <n>; --start/--end runs fall back to --discord-webhook or DISCORD_WEBHOOK_URL.",
-  "1": "https://discord.com/api/webhooks/000000000000000000/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
-  "71": "https://discord.com/api/webhooks/000000000000000000/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
-}

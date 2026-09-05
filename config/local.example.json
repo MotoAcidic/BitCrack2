@@ -1,0 +1,11 @@
+{
+  "_comment": "Every machine-specific secret this tool uses lives in one place: this file. Moving to a new machine, or handing this project to someone else, is just 'copy (or don't copy) this one file' instead of hunting down several env vars. Copy this file to local.json (gitignored - never commit real secrets) and fill in what you use; every field is optional. Precedence for each setting: a CLI flag (where one exists) > this file > the equivalent env var (SUPABASE_URL/SUPABASE_KEY, DISCORD_WEBHOOK_URL, DISCORD_SOLVED_WEBHOOK_URL) > not configured (the feature it controls just stays off, no crash).",
+  "supabase": {
+    "url": "https://your-project.supabase.co",
+    "key": "sb_secret_... (service_role/secret key - see sql/schema.sql)"
+  },
+  "discordWebhooks": {
+    "log": "https://discord.com/api/webhooks/000000000000000000/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "solved": "https://discord.com/api/webhooks/000000000000000000/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+  }
+}

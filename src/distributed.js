@@ -64,7 +64,6 @@ function ensureRun(config, { id, start, end, chunkSize, targetHash160s }) {
       id,
       start_key: start.toString(),
       end_key: end.toString(),
-      next_cursor: start.toString(),
       chunk_size: chunkSize.toString(),
       target_hash160s: targetHash160s
     }]);
@@ -145,4 +144,17 @@ async function markSolved(config, runId, workerId) {
   return result === true;
 }
 
-module.exports = { ensureRun, getRun, claimNextChunk, completeChunk, markSolved };
+// Returns { zonesClaimed, zonesDone, keysClaimed } (keysClaimed as a BigInt -
+// there's no monotonic cursor to read progress from once zone selection is
+// random, so this is a live aggregate over the claims table instead).
+async function getProgress(config, runId) {
+  const rows = await rpc(config, 'run_progress', { p_run_id: runId });
+  const row = rows[0];
+  return {
+    zonesClaimed: row.zones_claimed,
+    zonesDone: row.zones_done,
+    keysClaimed: BigInt(row.keys_claimed)
+  };
+}
+
+module.exports = { ensureRun, getRun, claimNextChunk, completeChunk, markSolved, getProgress };

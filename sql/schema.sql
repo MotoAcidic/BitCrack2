@@ -1,15 +1,24 @@
 -- BitCrack2 distributed coordination schema.
 --
--- Run this once in the Supabase SQL editor for a new project. It creates a
--- claim-based work queue for coordinating multiple machines searching the
--- same puzzle range without duplicating work.
+-- Run this once in the Supabase SQL editor for a new project (or re-run
+-- after an update - it's all `if not exists`/`or replace`, safe to paste
+-- over). Creates a claim-based work queue for coordinating multiple
+-- machines searching the same puzzle range without duplicating work.
 --
 -- Design note: puzzle ranges are far too large to pre-create one row per
--- chunk (puzzle #71 alone would need ~10^14 rows at a sane chunk size).
--- Instead, `puzzle_runs.next_cursor` advances monotonically as machines
--- claim work, and `claims` only ever holds rows for chunks that have
--- actually been claimed - bounded by how much work has really happened,
--- not by the theoretical size of the range.
+-- zone (puzzle #71 alone would need ~10^13-10^14 rows at a CPU-appropriate
+-- chunk size). Instead, a zone is addressed purely by its index (computed
+-- from start_key/chunk_size, never stored per-zone) and `claims` only ever
+-- holds rows for zones that have actually been claimed - bounded by how
+-- much work has really happened, not by the theoretical size of the range.
+--
+-- Zone selection is RANDOM, not sequential: claiming picks a random
+-- not-yet-claimed zone index rather than always the next one in order.
+-- This makes zero difference to the odds of finding the key (exhaustive
+-- coverage has the same expected time-to-find in any order) - the real
+-- reason is decorrelating from any external, uncoordinated pool/tool also
+-- searching the same puzzle, which likely defaults to scanning sequentially
+-- from the low end same as we would otherwise.
 --
 -- Security note: this schema has no RLS policies, i.e. it is NOT safe to
 -- query with Supabase's anon/public key. BitCrack2 only ever uses the
@@ -22,14 +31,17 @@ create table if not exists puzzle_runs (
   id text primary key,                    -- e.g. 'puzzle71' or 'range_<start>_<end>'
   start_key text not null,                -- decimal BigInt string
   end_key text not null,                  -- decimal BigInt string
-  next_cursor text not null,              -- next unclaimed key, decimal BigInt string
-  chunk_size text not null,               -- keys per claim, decimal BigInt string
+  chunk_size text not null,               -- keys per zone, decimal BigInt string
   target_hash160s text[] not null,
   solved boolean not null default false,
   solved_by text,
   solved_at timestamptz,
   created_at timestamptz not null default now()
 );
+
+-- No longer used by new rows, but dropped defensively in case this is
+-- re-run against a project created before random zone selection existed.
+alter table puzzle_runs drop column if exists next_cursor;
 
 create table if not exists claims (
   id bigserial primary key,
@@ -42,13 +54,44 @@ create table if not exists claims (
   status text not null default 'active' check (status in ('active', 'done', 'abandoned'))
 );
 
+-- `create table if not exists` above is a no-op against an already-existing
+-- table from before random zone selection - it does NOT add new columns to
+-- it. This adds zone_index explicitly for that case (and is a no-op of its
+-- own on a brand-new table that already has it from the create above).
+-- Only safe to backfill NOT NULL/unique here because this project's claims
+-- table was verified empty before this migration; if you're adapting this
+-- schema for a project with real claims rows already in it, backfill
+-- zone_index for existing rows before adding these constraints.
+alter table claims add column if not exists zone_index bigint;
+alter table claims alter column zone_index set not null;
+do $$
+begin
+  if not exists (
+    select 1 from pg_constraint where conname = 'claims_run_id_zone_index_key'
+  ) then
+    alter table claims add constraint claims_run_id_zone_index_key unique (run_id, zone_index);
+  end if;
+end;
+$$;
+
 create index if not exists claims_run_status_idx on claims (run_id, status);
 
--- Atomically hands out the next chunk of work for a run: first tries to
--- reclaim an expired lease (crash recovery), otherwise advances the shared
--- cursor. Returns zero rows if the run is already solved or fully claimed.
--- `for update skip locked` is the standard race-safe Postgres job-queue
--- pattern - two concurrent callers can never be handed the same chunk.
+-- Atomically hands out a zone for a run: first tries to reclaim an expired
+-- lease (crash recovery, oldest first), otherwise picks a RANDOM
+-- not-yet-claimed zone index. Returns zero rows if the run is solved or
+-- (for small/test ranges only - never happens for real puzzle-sized
+-- ranges) no zone is left to claim.
+--
+-- Random selection works by picking a random candidate index and trying to
+-- insert a claim row for it - the unique(run_id, zone_index) constraint
+-- turns "is this zone already claimed" into a normal insert-collision
+-- rather than needing to track/scan remaining indices. For puzzle-sized
+-- ranges the collision probability per attempt is negligible (only a tiny
+-- fraction of the zone space is ever actually touched), so this succeeds
+-- on the first try in practice. The generate_series fallback after enough
+-- collisions is only reachable when a run's zone space is nearly fully
+-- claimed, which is only realistic for small/test ranges - and is exactly
+-- when a targeted "find literally any unclaimed index" query is cheap.
 create or replace function claim_next_chunk(p_run_id text, p_worker_id text, p_lease_seconds int)
 returns table(claim_id bigint, from_key text, to_key text)
 language plpgsql
@@ -60,10 +103,13 @@ declare
   v_to numeric;
   v_chunk_size numeric;
   v_end numeric;
+  v_total_zones numeric;
+  v_zone_index bigint;
+  v_attempt int;
 begin
   -- Lock and check `solved` FIRST, before even considering reclaiming an
   -- expired lease - otherwise a solved run could still hand out an old
-  -- expired-lease chunk to a worker that hasn't heard the run is done yet.
+  -- expired-lease zone to a worker that hasn't heard the run is done yet.
   select * into v_run from puzzle_runs where id = p_run_id for update;
   if not found or v_run.solved then
     return;
@@ -92,16 +138,41 @@ begin
 
   v_chunk_size := v_run.chunk_size::numeric;
   v_end := v_run.end_key::numeric;
-  v_from := v_run.next_cursor::numeric;
-  if v_from > v_end then
-    return; -- fully claimed, nothing left
+  v_total_zones := ceil((v_end - v_run.start_key::numeric + 1) / v_chunk_size);
+
+  for v_attempt in 1..20 loop
+    v_zone_index := floor(random() * v_total_zones)::bigint;
+    v_from := v_run.start_key::numeric + v_zone_index::numeric * v_chunk_size;
+    v_to := least(v_from + v_chunk_size - 1, v_end);
+
+    begin
+      insert into claims (run_id, zone_index, from_key, to_key, claimed_by, lease_expires_at)
+      values (p_run_id, v_zone_index, v_from::text, v_to::text, p_worker_id, now() + (p_lease_seconds || ' seconds')::interval)
+      returning id into v_claim_id;
+      return query select v_claim_id, v_from::text, v_to::text;
+      return;
+    exception when unique_violation then
+      -- already claimed - try another random index
+    end;
+  end loop;
+
+  -- Random probing didn't find a free zone in 20 tries - only realistic
+  -- when the zone space is nearly exhausted (small/test ranges). Fall back
+  -- to a direct search for the lowest unclaimed index.
+  select gs.idx into v_zone_index
+  from generate_series(0, (v_total_zones - 1)::bigint) as gs(idx)
+  where not exists (select 1 from claims c where c.run_id = p_run_id and c.zone_index = gs.idx)
+  limit 1;
+
+  if v_zone_index is null then
+    return; -- truly nothing left
   end if;
+
+  v_from := v_run.start_key::numeric + v_zone_index::numeric * v_chunk_size;
   v_to := least(v_from + v_chunk_size - 1, v_end);
 
-  update puzzle_runs set next_cursor = (v_to + 1)::text where id = p_run_id;
-
-  insert into claims (run_id, from_key, to_key, claimed_by, lease_expires_at)
-  values (p_run_id, v_from::text, v_to::text, p_worker_id, now() + (p_lease_seconds || ' seconds')::interval)
+  insert into claims (run_id, zone_index, from_key, to_key, claimed_by, lease_expires_at)
+  values (p_run_id, v_zone_index, v_from::text, v_to::text, p_worker_id, now() + (p_lease_seconds || ' seconds')::interval)
   returning id into v_claim_id;
 
   return query select v_claim_id, v_from::text, v_to::text;
@@ -134,4 +205,17 @@ begin
   get diagnostics v_count = row_count;
   return v_count > 0;
 end;
+$$;
+
+-- Aggregate progress for a run, for status/reporting. keys_claimed is
+-- returned as text to avoid JSON-number precision loss on huge values.
+create or replace function run_progress(p_run_id text)
+returns table(zones_claimed bigint, zones_done bigint, keys_claimed text)
+language sql
+as $$
+  select
+    count(*)::bigint,
+    count(*) filter (where status = 'done')::bigint,
+    coalesce(sum(to_key::numeric - from_key::numeric + 1), 0)::text
+  from claims where run_id = p_run_id;
 $$;

@@ -102,6 +102,74 @@ node bin/solve.js --puzzle 71 --reshard --workers 64
 On a match, full key details are printed and appended to `found.txt`, and all
 workers stop immediately.
 
+## Distributed mode (multiple machines on the same puzzle)
+
+Everything above coordinates threads on *one* machine. To have several
+machines actively search the *same* puzzle at once without duplicating each
+other's work, back it with a shared Postgres database (built for/tested
+against [Supabase](https://supabase.com)'s free tier) instead of a local
+checkpoint file:
+
+1. Create a Supabase project, open its SQL editor, and run [sql/schema.sql](sql/schema.sql) once (safe to re-run - it's all `if not exists`/`or replace`).
+2. Get the project URL and the **service_role/secret** key (Project Settings → API - the "secret" one, not "publishable"/"anon". Treat it like a password: it bypasses row-level security, so keep it in `config/local.json` or an env var, never commit it or paste it into a public channel).
+3. Put both in `config/local.json` (see [Configuration](#configuration) below), or set `SUPABASE_URL`/`SUPABASE_KEY` env vars, and run the tool exactly as before - no extra flags needed:
+
+```json
+{
+  "supabase": {
+    "url": "https://your-project.supabase.co",
+    "key": "sb_secret_..."
+  }
+}
+```
+
+```bash
+node bin/solve.js --puzzle 71
+```
+
+Every machine you point at the same project with the same `--puzzle`/range
+just runs this same command. Whichever gets there first creates the run in
+the database; every other machine (and every other process on the same
+machine) joins it automatically and only ever gets handed keys nobody else
+has claimed.
+
+**How coordination works:** puzzle ranges are far too large to pre-create a
+database row per zone (puzzle #71 alone would need ~10^13-10^14 rows at a
+CPU-appropriate chunk size). Instead a zone is addressed purely by its index
+(computed from `start_key`/`--chunk-size`, never stored per-zone), and a
+machine claims a `--chunk-size`-sized zone by picking a **random** not-yet-
+claimed index and atomically inserting a claim row for it (a unique
+constraint turns "is this already claimed" into a normal insert-collision,
+retried with another random index - collision odds are negligible for
+puzzle-sized ranges, since only a tiny fraction of the zone space is ever
+actually touched). Zone order doesn't change your odds - exhaustive coverage
+finds the key in the same expected time regardless of order - but it does
+decorrelate from any other pool/tool also searching this puzzle that
+defaults to scanning sequentially from the low end, same as ours would
+otherwise. Each claim carries a `--lease-seconds` lease; if a machine
+crashes or gets killed mid-zone, another machine automatically reclaims that
+exact zone once the lease expires (verified live: an abandoned zone is
+picked up again before any new territory, never skipped) - no heartbeat
+process needed if zones are sized to finish comfortably inside the lease
+window. When any machine finds the match, it flips a `solved` flag that
+every other machine checks before claiming its next zone, so they all stop
+within about one zone's worth of time.
+
+**The private key never touches the database** - only ever a `solved` flag
+and which machine found it. Same principle as the Discord alert: a key
+controlling real BTC shouldn't transit a third party if it can be avoided.
+The actual key stays local in `found.txt` on whichever machine found it.
+
+This replaces the local checkpoint file entirely for a given run (the shared
+DB *is* the checkpoint) - `--resume`, `--fresh`, `--reshard`, `--no-rotate`
+and `--checkpoint` don't apply and error if combined with distributed mode.
+Only `--mode sequential` is supported (random mode has nothing to coordinate -
+each worker already samples independently). Extra flags:
+
+- `--chunk-size <n>` - keys per zone, decimal (default `5000000`, sized for CPU throughput - use a much larger value once GPU workers exist, since a GPU would tear through 5M keys in a fraction of a second)
+- `--lease-seconds <n>` - seconds before an unfinished zone's claim expires and becomes reclaimable (default `600`)
+- `--worker-id <name>` - identifies this machine in the database (default `<hostname>-<pid>`)
+
 ## Example
 
 ```bash
@@ -143,54 +211,51 @@ node bin/solve.js --puzzle 71
 ## Alerts (Discord)
 
 This is meant to run unattended for a long time (a lottery ticket, not a
-one-shot job), so it can push updates to a Discord channel via a
-[webhook](https://support.discord.com/hc/en-us/articles/228383668-Intro-to-Webhooks):
+one-shot job), so it can push updates to Discord via
+[webhooks](https://support.discord.com/hc/en-us/articles/228383668-Intro-to-Webhooks) -
+**two** of them, deliberately kept separate:
 
-**One webhook for everything (the common case):** set `DISCORD_WEBHOOK_URL`
-once and every puzzle you ever run alerts to that same channel, with no
-per-puzzle setup needed:
+- **Log webhook** - started, daily reports, worker crashes, and each worker coming online. This can get busy (one message per worker thread per run, plus a daily report) - treat it as a log channel, not something you watch closely.
+- **Solved webhook** - MATCH FOUND only. Kept separate on purpose so the one event that actually matters never gets lost in the log channel's volume, and never risks Discord rate-limiting it out.
 
-```bash
-# Linux/macOS - add to your shell profile to persist across sessions:
-export DISCORD_WEBHOOK_URL=https://discord.com/api/webhooks/...
-# Windows PowerShell - persists across all future sessions after a restart:
-setx DISCORD_WEBHOOK_URL "https://discord.com/api/webhooks/..."
-
-node bin/solve.js --puzzle 71
-node bin/solve.js --puzzle 1
-```
-
-Or pass it inline just for one run: `--discord-webhook https://discord.com/api/webhooks/...`
-(fine for a one-off, but it'll end up in shell history).
-
-**Different webhook per puzzle** (only if you actually want puzzle A and
-puzzle B alerting to different channels - most people won't need this): if you're running several puzzles at once
-(each in its own process) and want them alerting to different channels, copy
-`config/webhooks.example.json` to `config/webhooks.json` and map puzzle
-numbers to webhook URLs:
+Configure both in [config/local.json](config/local.example.json) (copy the example file, gitignored, one place for every secret this tool uses - see [Configuration](#configuration) below):
 
 ```json
 {
-  "1": "https://discord.com/api/webhooks/.../...",
-  "71": "https://discord.com/api/webhooks/.../..."
+  "discordWebhooks": {
+    "log": "https://discord.com/api/webhooks/.../...",
+    "solved": "https://discord.com/api/webhooks/.../..."
+  }
 }
 ```
 
-`config/webhooks.json` is gitignored - it holds secrets (anyone with a
-webhook URL can post into that channel), unlike `data/puzzles.json` which is
-public reference data safe to commit. Precedence when multiple sources are
-configured: `--discord-webhook` > `config/webhooks.json[<puzzle>]` (only
-applies to `--puzzle` runs) > `DISCORD_WEBHOOK_URL`. The startup log line
-("Discord alerts: enabled (via ...)") always shows which one won.
+Or via env vars (`DISCORD_WEBHOOK_URL`, `DISCORD_SOLVED_WEBHOOK_URL`), or inline per-run (`--discord-webhook`, `--discord-solved-webhook` - fine for a one-off, but ends up in shell history). Precedence for each: CLI flag > `config/local.json` > env var. If no solved webhook is configured, MATCH FOUND falls back to the log webhook rather than going nowhere. The startup log lines ("Discord log alerts: enabled (via ...)" / "Discord solved alerts: enabled (via ...)") always show which source won.
 
-You get four kinds of messages:
+One webhook pair covers every puzzle/range you ever run - there's no per-puzzle webhook mapping.
+
+You get four kinds of log-webhook messages, plus the one solved-webhook message:
 
 - **Started** - once, at launch, so you immediately know the webhook is wired up correctly (rather than finding out it's broken 24 hours later).
-- **Daily report** - every `--daily-report-interval` (default 24h): elapsed time, keys/sec, cumulative progress through the range (persists across `--resume`s), and - honestly - the rough number of years full coverage would take at the current rate.
+- **Worker online** - once per worker thread, when it starts up (distributed mode) - not once per zone claimed, which would run into Discord's rate limit over a long-running search (a worker claims a new zone roughly every `--chunk-size`/(keys per sec), repeatedly, for as long as the process runs).
+- **Daily report** - every `--daily-report-interval` (default 24h): elapsed time, keys/sec, cumulative progress through the range (shared cross-machine progress in distributed mode), and - honestly - the rough number of years full coverage would take at the current rate.
 - **Worker crashed** - if a worker thread dies unexpectedly, so you know you're running on fewer cores than you think.
-- **MATCH FOUND** - immediately, if a target is ever hit. The Discord message deliberately does **not** include the private key/WIF - those stay local in `found.txt` only, since a webhook is a third party and a key controlling real BTC shouldn't transit it if avoidable. The alert just tells you to go check `found.txt` on that machine.
+- **MATCH FOUND** (solved webhook) - immediately, if a target is ever hit, clearly naming which puzzle/range was solved. The Discord message deliberately does **not** include the private key/WIF - those stay local in `found.txt` only, since a webhook is a third party and a key controlling real BTC shouldn't transit it if avoidable. The alert just tells you to go check `found.txt` on that machine.
 
 The process waits for any in-flight Discord alert to finish sending before it exits (up to ~10s) - otherwise a match found right as the process wraps up could get lost.
+
+## Configuration
+
+Every machine-specific secret (Supabase, both Discord webhooks) lives in one
+place: `config/local.json`. Copy [config/local.example.json](config/local.example.json)
+to `config/local.json` and fill in what you use - every field is optional,
+and a missing file or field just means that feature stays off, never a
+crash. This is gitignored, which is what makes moving machines and sharing
+this project both simple:
+
+- **Moving to a new machine** (e.g. the eventual 64-core Linux server): copy the repo *and* `config/local.json` over, `npm install` fresh there (native bindings are platform-specific), done - one file instead of hunting down several env vars.
+- **Handing this project to someone else**: a `git clone` (or a zip, a fork, whatever) never carries your secrets with it, since the file is gitignored. They copy the example file to their own `config/local.json` and fill in their own Supabase project and webhooks. If they don't configure anything, the tool just runs standalone with no alerts and a local checkpoint file - no crash, no confusion.
+
+Env vars (`SUPABASE_URL`/`SUPABASE_KEY`, `DISCORD_WEBHOOK_URL`, `DISCORD_SOLVED_WEBHOOK_URL`) still work too, for anyone who prefers that - `config/local.json` takes precedence over them if both are set, and an explicit CLI flag (where one exists) always wins over both.
 
 ## Verifying it works
 

@@ -13,7 +13,8 @@ const { buildTargetSet } = require('../src/target');
 const checkpoint = require('../src/checkpoint');
 const { sendDiscordAlert } = require('../src/alert');
 const { getPuzzle } = require('../src/puzzles');
-const { getWebhookForPuzzle } = require('../src/webhooks');
+const localConfig = require('../src/localConfig');
+const distributed = require('../src/distributed');
 
 const HELP = `
 BitCrack2 - bounded-range Bitcoin puzzle key search
@@ -53,13 +54,46 @@ Options:
                                     Use this after moving to a machine with a different core
                                     count. Requires both an existing checkpoint and --workers.
   --report-interval <ms>          Progress print/checkpoint-save interval (default: 5000)
-  --discord-webhook <url>          Discord webhook to notify on a match or a worker crash.
-                                    Precedence: this flag > config/webhooks.json[<puzzle>]
-                                    (--puzzle runs only) > DISCORD_WEBHOOK_URL env var.
-                                    config/webhooks.json lets different puzzles alert to
-                                    different channels; see config/webhooks.example.json.
+  --discord-webhook <url>          Discord "log" webhook: started, daily reports, worker
+                                    crashes, and (distributed mode) each worker coming
+                                    online - not every zone claimed, which would run into
+                                    Discord's rate limit over a long-running search.
+                                    One webhook for everything you run, not per-puzzle.
+                                    Precedence: this flag > config/local.json > DISCORD_WEBHOOK_URL.
+  --discord-solved-webhook <url>   Discord webhook for MATCH FOUND only - keep the rare,
+                                    important event out of the high-volume log channel.
+                                    Precedence: this flag > config/local.json >
+                                    DISCORD_SOLVED_WEBHOOK_URL > falls back to the log
+                                    webhook if nothing else is set.
   --daily-report-interval <ms>     Discord progress-summary interval (default: 86400000 = 24h)
   --help                         Show this help
+
+config/local.json holds every machine-specific secret (Supabase, both
+Discord webhooks) in one place - see config/local.example.json for the
+shape. Copy it there and fill in your own; it's gitignored, so cloning or
+handing this project to someone else never carries your secrets with it -
+missing config just means that feature stays off, not a crash.
+
+Distributed mode (multiple machines on the same puzzle):
+  Configure Supabase (config/local.json, or SUPABASE_URL/SUPABASE_KEY env
+  vars - the service_role/secret key, see sql/schema.sql) to coordinate with
+  other machines via a shared Postgres work queue instead of a local
+  checkpoint file. Only for --mode sequential;
+  --resume/--fresh/--reshard/--no-rotate/--checkpoint don't apply (the DB is
+  the single source of truth for progress, shared by every machine pointed
+  at it). Every machine just runs the same command - whichever gets there
+  first creates the run, everyone else joins it automatically. Zones are
+  claimed in random order (not sequential) - doesn't change your odds, but
+  decorrelates from any other pool/tool also scanning this puzzle by default
+  from the low end.
+  --chunk-size <n>                Keys per claimed zone, decimal (default: 5000000,
+                                    sized for CPU throughput - use a much larger
+                                    value once GPU workers exist)
+  --lease-seconds <n>              Seconds before an unfinished zone's claim
+                                    expires and becomes reclaimable by anyone
+                                    (crash recovery) (default: 600)
+  --worker-id <name>               Identifies this machine in claimed_by/
+                                    solved_by (default: <hostname>-<pid>)
 
 This is a CPU brute-force / lottery-odds tool: puzzle ranges above ~50 bits
 are far beyond what any CPU (or realistically, any number of them) can fully
@@ -70,7 +104,15 @@ for current solved/unsolved status before investing serious time.
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 function parseArgs(argv) {
-  const args = { addresses: [], hash160s: [], mode: 'sequential', reportIntervalMs: 5000, dailyReportMs: DAY_MS };
+  const args = {
+    addresses: [],
+    hash160s: [],
+    mode: 'sequential',
+    reportIntervalMs: 5000,
+    dailyReportMs: DAY_MS,
+    chunkSize: 5_000_000n,
+    leaseSeconds: 600
+  };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     const next = () => argv[++i];
@@ -122,8 +164,20 @@ function parseArgs(argv) {
       case '--discord-webhook':
         args.discordWebhook = next();
         break;
+      case '--discord-solved-webhook':
+        args.discordSolvedWebhook = next();
+        break;
       case '--daily-report-interval':
         args.dailyReportMs = Number(next());
+        break;
+      case '--chunk-size':
+        args.chunkSize = BigInt(next());
+        break;
+      case '--lease-seconds':
+        args.leaseSeconds = Number(next());
+        break;
+      case '--worker-id':
+        args.workerIdBase = next();
         break;
       default:
         throw new Error(`Unknown argument "${arg}". Run with --help for usage.`);
@@ -188,96 +242,128 @@ function autofillPuzzleTarget(args) {
   }
 }
 
-function main() {
+async function main() {
   const args = parseArgs(process.argv.slice(2));
   const { start, end, label } = resolveRangeAndLabel(args);
   autofillPuzzleTarget(args);
   const targetSet = buildTargetSet({ addresses: args.addresses, hash160s: args.hash160s });
   const targetHash160s = Array.from(targetSet);
 
+  const supabaseConfig = localConfig.resolveSupabase();
+  const distributedConfig = supabaseConfig ? { url: supabaseConfig.url, key: supabaseConfig.key } : null;
+
+  if (distributedConfig) {
+    if (args.mode !== 'sequential') {
+      throw new Error('Distributed mode (Supabase configured) only supports --mode sequential.');
+    }
+    const conflicting = ['resume', 'fresh', 'reshard', 'noRotate', 'checkpointPath']
+      .filter((k) => args[k]);
+    if (conflicting.length > 0) {
+      throw new Error(
+        `--${conflicting[0].replace(/[A-Z]/g, (c) => '-' + c.toLowerCase())} doesn't apply in distributed mode - ` +
+        `the shared database is the single source of truth for progress, not a local checkpoint file.`
+      );
+    }
+  }
+
   const checkpointPath = args.checkpointPath || checkpoint.defaultPathFor(label);
-
-  if (args.fresh && args.reshard) {
-    throw new Error('--fresh and --reshard are contradictory (--fresh discards the checkpoint --reshard would redistribute)');
-  }
-
-  // Auto-resume by default if a checkpoint is sitting there - a crash/reboot
-  // shouldn't silently throw away progress just because nobody remembered to
-  // pass --resume. --fresh explicitly discards it; --resume is now only
-  // useful as a loud assertion ("fail if there's nothing to resume").
-  const existingCheckpoint = args.fresh ? null : checkpoint.load(checkpointPath);
-  if (args.resume && !existingCheckpoint) {
-    throw new Error(`--resume given but no checkpoint found at ${checkpointPath}`);
-  }
-  if (args.reshard && !existingCheckpoint) {
-    throw new Error(`--reshard given but no checkpoint found at ${checkpointPath} to reshard`);
-  }
-  if (args.reshard && !args.workers) {
-    throw new Error('--reshard requires --workers <n> (the worker count to redistribute the remaining work into)');
-  }
+  const workerIdBase = args.workerIdBase || `${os.hostname()}-${process.pid}`;
 
   let workerRanges;
   let pivot;
-  if (existingCheckpoint) {
-    if (existingCheckpoint.start !== start || existingCheckpoint.end !== end) {
-      throw new Error(`Checkpoint at ${checkpointPath} is for a different range than requested`);
-    }
-    if (existingCheckpoint.mode !== undefined && existingCheckpoint.mode !== args.mode) {
-      throw new Error(
-        `Checkpoint at ${checkpointPath} was created with --mode ${existingCheckpoint.mode}, ` +
-        `but --mode ${args.mode} was requested. Pass --fresh to discard it and start over in the new mode.`
-      );
-    }
-    pivot = existingCheckpoint.pivot;
 
-    if (args.reshard) {
-      // Gather what's genuinely left to check (parts already fully passed
-      // are dropped; the part a worker was mid-way through is truncated to
-      // start from where it actually left off) and redistribute that across
-      // the new worker count - no work is lost or double-counted.
-      const remaining = [];
-      for (const w of existingCheckpoint.workers) {
-        for (const part of w.parts) {
-          if (part.to < w.current) continue;
-          remaining.push({ from: part.from < w.current ? w.current : part.from, to: part.to });
+  if (distributedConfig) {
+    await distributed.ensureRun(distributedConfig, {
+      id: label,
+      start,
+      end,
+      chunkSize: args.chunkSize,
+      targetHash160s
+    });
+    const workerCount = args.workers || os.cpus().length;
+    workerRanges = Array.from({ length: workerCount }, () => ({ distributed: true }));
+    console.log(`Joined distributed run "${label}" (creating it if it didn't already exist).`);
+  } else {
+    if (args.fresh && args.reshard) {
+      throw new Error('--fresh and --reshard are contradictory (--fresh discards the checkpoint --reshard would redistribute)');
+    }
+
+    // Auto-resume by default if a checkpoint is sitting there - a crash/reboot
+    // shouldn't silently throw away progress just because nobody remembered to
+    // pass --resume. --fresh explicitly discards it; --resume is now only
+    // useful as a loud assertion ("fail if there's nothing to resume").
+    const existingCheckpoint = args.fresh ? null : checkpoint.load(checkpointPath);
+    if (args.resume && !existingCheckpoint) {
+      throw new Error(`--resume given but no checkpoint found at ${checkpointPath}`);
+    }
+    if (args.reshard && !existingCheckpoint) {
+      throw new Error(`--reshard given but no checkpoint found at ${checkpointPath} to reshard`);
+    }
+    if (args.reshard && !args.workers) {
+      throw new Error('--reshard requires --workers <n> (the worker count to redistribute the remaining work into)');
+    }
+
+    if (existingCheckpoint) {
+      if (existingCheckpoint.start !== start || existingCheckpoint.end !== end) {
+        throw new Error(`Checkpoint at ${checkpointPath} is for a different range than requested`);
+      }
+      if (existingCheckpoint.mode !== undefined && existingCheckpoint.mode !== args.mode) {
+        throw new Error(
+          `Checkpoint at ${checkpointPath} was created with --mode ${existingCheckpoint.mode}, ` +
+          `but --mode ${args.mode} was requested. Pass --fresh to discard it and start over in the new mode.`
+        );
+      }
+      pivot = existingCheckpoint.pivot;
+
+      if (args.reshard) {
+        // Gather what's genuinely left to check (parts already fully passed
+        // are dropped; the part a worker was mid-way through is truncated to
+        // start from where it actually left off) and redistribute that across
+        // the new worker count - no work is lost or double-counted.
+        const remaining = [];
+        for (const w of existingCheckpoint.workers) {
+          for (const part of w.parts) {
+            if (part.to < w.current) continue;
+            remaining.push({ from: part.from < w.current ? w.current : part.from, to: part.to });
+          }
+        }
+        if (remaining.length === 0) {
+          workerRanges = [];
+          console.log('Nothing left to reshard - the checkpoint shows this range as already fully covered.');
+        } else {
+          workerRanges = splitSegments(remaining, args.workers).map((parts) => ({ parts, current: parts[0].from }));
+          console.log(`Resharded remaining work from ${existingCheckpoint.workers.length} to ${workerRanges.length} workers.`);
+        }
+      } else {
+        workerRanges = existingCheckpoint.workers.map((w) => ({ parts: w.parts, current: w.current }));
+        console.log(`Found existing checkpoint at ${checkpointPath} - resuming automatically (${workerRanges.length} workers).`);
+        console.log('(Pass --fresh to ignore it and start over instead, or --reshard --workers <n> to redistribute onto a different worker count.)');
+        if (args.workers && args.workers !== workerRanges.length) {
+          console.log(`Note: --workers ${args.workers} ignored; using the ${workerRanges.length} worker chunks saved in the checkpoint. (Use --reshard to actually change this.)`);
         }
       }
-      if (remaining.length === 0) {
-        workerRanges = [];
-        console.log('Nothing left to reshard - the checkpoint shows this range as already fully covered.');
+    } else {
+      const workerCount = args.workers || os.cpus().length;
+      if (args.mode === 'random') {
+        pivot = start;
+        workerRanges = Array.from({ length: workerCount }, () => ({ parts: [{ from: start, to: end }], current: start }));
       } else {
-        workerRanges = splitSegments(remaining, args.workers).map((parts) => ({ parts, current: parts[0].from }));
-        console.log(`Resharded remaining work from ${existingCheckpoint.workers.length} to ${workerRanges.length} workers.`);
+        // A fresh sequential run starts at a random point and wraps around by
+        // default, so it isn't scanning the exact same low end of the range
+        // as everyone else's default run - order never affects coverage or
+        // success odds, only decorrelation from other independent searchers.
+        pivot = args.noRotate ? start : randomBigIntInRange(start, end);
+        const segments = rotatedSegments(start, end, pivot);
+        workerRanges = splitSegments(segments, workerCount).map((parts) => ({ parts, current: parts[0].from }));
       }
-    } else {
-      workerRanges = existingCheckpoint.workers.map((w) => ({ parts: w.parts, current: w.current }));
-      console.log(`Found existing checkpoint at ${checkpointPath} - resuming automatically (${workerRanges.length} workers).`);
-      console.log('(Pass --fresh to ignore it and start over instead, or --reshard --workers <n> to redistribute onto a different worker count.)');
-      if (args.workers && args.workers !== workerRanges.length) {
-        console.log(`Note: --workers ${args.workers} ignored; using the ${workerRanges.length} worker chunks saved in the checkpoint. (Use --reshard to actually change this.)`);
+      console.log(args.fresh ? 'Starting fresh (--fresh given, ignoring any existing checkpoint).' : 'Starting fresh (no existing checkpoint found).');
+      if (args.mode === 'sequential') {
+        console.log(
+          pivot === start
+            ? 'Starting at the low end of the range (--no-rotate given).'
+            : `Starting at a random point in the range (0x${pivot.toString(16)}) and wrapping around, to decorrelate from other default runs.`
+        );
       }
-    }
-  } else {
-    const workerCount = args.workers || os.cpus().length;
-    if (args.mode === 'random') {
-      pivot = start;
-      workerRanges = Array.from({ length: workerCount }, () => ({ parts: [{ from: start, to: end }], current: start }));
-    } else {
-      // A fresh sequential run starts at a random point and wraps around by
-      // default, so it isn't scanning the exact same low end of the range
-      // as everyone else's default run - order never affects coverage or
-      // success odds, only decorrelation from other independent searchers.
-      pivot = args.noRotate ? start : randomBigIntInRange(start, end);
-      const segments = rotatedSegments(start, end, pivot);
-      workerRanges = splitSegments(segments, workerCount).map((parts) => ({ parts, current: parts[0].from }));
-    }
-    console.log(args.fresh ? 'Starting fresh (--fresh given, ignoring any existing checkpoint).' : 'Starting fresh (no existing checkpoint found).');
-    if (args.mode === 'sequential') {
-      console.log(
-        pivot === start
-          ? 'Starting at the low end of the range (--no-rotate given).'
-          : `Starting at a random point in the range (0x${pivot.toString(16)}) and wrapping around, to decorrelate from other default runs.`
-      );
     }
   }
 
@@ -287,24 +373,42 @@ function main() {
     return;
   }
 
-  const perPuzzleWebhook = args.puzzle !== undefined ? getWebhookForPuzzle(args.puzzle) : undefined;
   let webhookUrl;
   let webhookSource;
   if (args.discordWebhook) {
     webhookUrl = args.discordWebhook;
     webhookSource = '--discord-webhook';
-  } else if (perPuzzleWebhook) {
-    webhookUrl = perPuzzleWebhook;
-    webhookSource = `config/webhooks.json[${args.puzzle}]`;
-  } else if (process.env.DISCORD_WEBHOOK_URL) {
-    webhookUrl = process.env.DISCORD_WEBHOOK_URL;
-    webhookSource = 'DISCORD_WEBHOOK_URL';
+  } else {
+    const resolved = localConfig.resolveLogWebhook();
+    if (resolved) {
+      webhookUrl = resolved.url;
+      webhookSource = resolved.source;
+    }
+  }
+
+  // A separate, low-volume channel for the one event that actually matters -
+  // falls back to the log webhook above if nothing dedicated is configured.
+  let solvedWebhookUrl;
+  let solvedWebhookSource;
+  if (args.discordSolvedWebhook) {
+    solvedWebhookUrl = args.discordSolvedWebhook;
+    solvedWebhookSource = '--discord-solved-webhook';
+  } else {
+    const resolved = localConfig.resolveSolvedWebhook();
+    if (resolved) {
+      solvedWebhookUrl = resolved.url;
+      solvedWebhookSource = resolved.source;
+    } else {
+      solvedWebhookUrl = webhookUrl;
+      solvedWebhookSource = webhookSource && `${webhookSource} (log webhook - no dedicated solved webhook set)`;
+    }
   }
 
   console.log(`Range: 0x${start.toString(16)} - 0x${end.toString(16)} (${(end - start + 1n).toString()} keys)`);
   console.log(`Mode: ${args.mode}, workers: ${workerRanges.length}, targets: ${targetHash160s.length}`);
-  console.log(`Checkpoint: ${checkpointPath}`);
-  console.log(`Discord alerts: ${webhookUrl ? `enabled (via ${webhookSource})` : 'disabled (set --discord-webhook, config/webhooks.json, or DISCORD_WEBHOOK_URL to enable)'}`);
+  console.log(distributedConfig ? `Coordination: distributed (Supabase run "${label}", worker id "${workerIdBase}", config via ${supabaseConfig.source})` : `Checkpoint: ${checkpointPath}`);
+  console.log(`Discord log alerts: ${webhookUrl ? `enabled (via ${webhookSource})` : 'disabled (set --discord-webhook, config/local.json, or DISCORD_WEBHOOK_URL to enable)'}`);
+  console.log(`Discord solved alerts: ${solvedWebhookUrl ? `enabled (via ${solvedWebhookSource})` : 'disabled'}`);
 
   const startTime = Date.now();
   let sessionKeysChecked = 0n;
@@ -319,8 +423,13 @@ function main() {
     if (!webhookUrl) return;
     pendingAlerts.push(sendDiscordAlert(webhookUrl, message));
   }
+  function alertSolved(message) {
+    if (!solvedWebhookUrl) return;
+    pendingAlerts.push(sendDiscordAlert(solvedWebhookUrl, message));
+  }
 
   function saveCheckpoint() {
+    if (distributedConfig) return; // the shared DB is the source of truth instead
     checkpoint.save(checkpointPath, {
       label,
       start,
@@ -373,13 +482,30 @@ function main() {
     return { totalChecked, totalRange };
   }
 
-  function sendDailyReport() {
+  async function sendDailyReport() {
     if (found) return;
     const elapsedMs = Date.now() - startTime;
     const rate = elapsedMs > 0 ? Number(sessionKeysChecked) / (elapsedMs / 1000) : 0;
 
     let progressLines;
-    if (args.mode === 'sequential') {
+    if (distributedConfig) {
+      // Shared cross-machine progress, not just this process's session stats.
+      // Zone selection is random rather than a monotonic cursor, so this is
+      // a live aggregate over the claims table rather than a single number.
+      try {
+        const run = await distributed.getRun(distributedConfig, label);
+        if (run.solved) return; // someone else found it since our last check; the exit path will report it
+        const totalRange = end - start + 1n;
+        const progress = await distributed.getProgress(distributedConfig, label);
+        const remaining = totalRange - progress.keysClaimed;
+        const yearsToFullCoverage = rate > 0 ? Number(remaining) / rate / (365.25 * 24 * 3600) : Infinity;
+        progressLines =
+          `Shared progress across all machines: ${progress.keysClaimed.toString()} / ${totalRange.toString()} keys claimed across ${progress.zonesClaimed} zones (${progress.zonesDone} fully done) (${formatPercent(progress.keysClaimed, totalRange)})\n` +
+          `This machine's rate: ~${rate.toFixed(0)} keys/sec. At that rate alone, full coverage would be ~${formatYears(yearsToFullCoverage)} years away (other machines help too).`;
+      } catch (err) {
+        progressLines = `(Couldn't fetch shared progress: ${err.message})`;
+      }
+    } else if (args.mode === 'sequential') {
       const { totalChecked, totalRange } = computeCumulativeProgress();
       const remaining = totalRange - totalChecked;
       const yearsToFullCoverage = rate > 0 ? Number(remaining) / rate / (365.25 * 24 * 3600) : Infinity;
@@ -432,12 +558,27 @@ function main() {
     stopAll();
     saveCheckpoint();
 
+    if (distributedConfig) {
+      // So every other machine's next claim call sees this immediately and
+      // stops - tracked in pendingAlerts too so exit() waits for it to land.
+      pendingAlerts.push(
+        distributed.markSolved(distributedConfig, label, workerIdBase).catch((err) => {
+          console.error(`Failed to mark run solved in Supabase: ${err.message}`);
+        })
+      );
+    }
+
     // Deliberately no private key/WIF here - that stays local in found.txt.
     // A webhook is a third party; a key controlling real BTC shouldn't
-    // transit it if we can avoid it.
-    alert(
-      `**MATCH FOUND** on ${os.hostname()} (${label})\n` +
+    // transit it if we can avoid it. Public key isn't sensitive - it's
+    // public by definition - so that's fine to include.
+    const solvedWhat = args.puzzle !== undefined ? `Puzzle #${args.puzzle}` : `Range ${label}`;
+    alertSolved(
+      `**${solvedWhat} SOLVED**\n` +
+      `Machine: ${os.hostname()}\n` +
       `Address: ${msg.addressCompressed} / ${msg.addressUncompressed}\n` +
+      `Public key (compressed): ${msg.publicKeyCompressedHex}\n` +
+      `Public key (uncompressed): ${msg.publicKeyUncompressedHex}\n` +
       `Private key details are in \`found.txt\` on that machine - go get them now.`
     );
   }
@@ -455,16 +596,28 @@ function main() {
   );
 
   workerRanges.forEach((range, workerId) => {
-    const worker = new Worker(path.join(__dirname, '..', 'src', 'worker.js'), {
-      workerData: {
-        workerId,
-        parts: range.parts.map((p) => ({ from: p.from.toString(), to: p.to.toString() })),
-        current: range.current.toString(),
-        mode: args.mode,
-        targetHash160s,
-        reportIntervalMs: args.reportIntervalMs
-      }
-    });
+    const workerData = distributedConfig
+      ? {
+          workerId,
+          isDistributed: true,
+          supabaseUrl: distributedConfig.url,
+          supabaseKey: distributedConfig.key,
+          runId: label,
+          workerIdString: `${workerIdBase}-${workerId}`,
+          leaseSeconds: args.leaseSeconds,
+          targetHash160s,
+          reportIntervalMs: args.reportIntervalMs
+        }
+      : {
+          workerId,
+          isDistributed: false,
+          parts: range.parts.map((p) => ({ from: p.from.toString(), to: p.to.toString() })),
+          current: range.current.toString(),
+          mode: args.mode,
+          targetHash160s,
+          reportIntervalMs: args.reportIntervalMs
+        };
+    const worker = new Worker(path.join(__dirname, '..', 'src', 'worker.js'), { workerData });
     workers.push(worker);
 
     worker.on('message', (msg) => {
@@ -473,6 +626,8 @@ function main() {
         positions[msg.workerId] = BigInt(msg.current);
       } else if (msg.type === 'found') {
         handleFound(msg);
+      } else if (msg.type === 'worker-online') {
+        alert(`Worker online for ${label}: ${msg.workerIdString}`);
       }
     });
 
@@ -484,7 +639,7 @@ function main() {
       );
     });
 
-    worker.on('exit', () => {
+    worker.on('exit', async () => {
       exited++;
       if (exited === workers.length) {
         clearInterval(reportInterval);
@@ -492,7 +647,20 @@ function main() {
         printProgress();
         if (!found) {
           saveCheckpoint();
-          console.log('Range exhausted (or stopped) with no match found.');
+          if (distributedConfig) {
+            try {
+              const run = await distributed.getRun(distributedConfig, label);
+              console.log(
+                run && run.solved
+                  ? `Solved by another machine (${run.solved_by}) - stopping. Nothing to find here.`
+                  : 'This machine has run out of claimable work (fully claimed by everyone, or none left) with no match found.'
+              );
+            } catch (err) {
+              console.log(`Stopped with no match found (couldn't confirm final status: ${err.message}).`);
+            }
+          } else {
+            console.log('Range exhausted (or stopped) with no match found.');
+          }
         }
         // Wait for any in-flight Discord alerts (a match, above all) - exit()
         // aborts pending I/O, and a 10s worst case here is a fine trade for
@@ -503,7 +671,7 @@ function main() {
   });
 
   process.on('SIGINT', () => {
-    console.log('\nInterrupted, saving checkpoint...');
+    console.log(distributedConfig ? '\nInterrupted - releasing this machine (in-progress claims stay leased until they expire).' : '\nInterrupted, saving checkpoint...');
     clearInterval(reportInterval);
     clearInterval(dailyReportInterval);
     saveCheckpoint();
@@ -512,9 +680,7 @@ function main() {
   });
 }
 
-try {
-  main();
-} catch (err) {
+main().catch((err) => {
   console.error(`Error: ${err.message}`);
   process.exit(1);
-}
+});
