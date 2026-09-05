@@ -1,0 +1,91 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>BitCrack2</title>
+<style>
+  :root { color-scheme: dark; }
+  body {
+    margin: 0;
+    font-family: -apple-system, Segoe UI, sans-serif;
+    background: #14161a;
+    color: #e6e6e6;
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
+  }
+  header {
+    padding: 12px 16px;
+    background: #1c1f26;
+    border-bottom: 1px solid #2a2e37;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+  header h1 { font-size: 15px; margin: 0; margin-right: 8px; color: #9fb4ff; }
+  label { font-size: 12px; color: #a7adba; display: flex; align-items: center; gap: 4px; }
+  input, select {
+    background: #0f1116;
+    border: 1px solid #3a3f4b;
+    color: #e6e6e6;
+    border-radius: 4px;
+    padding: 4px 6px;
+    font-size: 13px;
+    width: 90px;
+  }
+  input[type="text"] { width: 220px; }
+  button {
+    border: none;
+    border-radius: 4px;
+    padding: 6px 14px;
+    font-size: 13px;
+    cursor: pointer;
+    font-weight: 600;
+  }
+  #startBtn { background: #2f8f4e; color: white; }
+  #startBtn:disabled { background: #2a3a30; color: #7a8a7f; cursor: not-allowed; }
+  #stopBtn { background: #a83a3a; color: white; }
+  #stopBtn:disabled { background: #3a2a2a; color: #8a7a7a; cursor: not-allowed; }
+  #status { font-size: 12px; padding: 3px 10px; border-radius: 12px; background: #33384a; }
+  #status.running { background: #234a2e; color: #7fe0a0; }
+  #log {
+    flex: 1;
+    margin: 0;
+    padding: 12px 16px;
+    overflow-y: auto;
+    font-family: Consolas, monospace;
+    font-size: 12.5px;
+    white-space: pre-wrap;
+    word-break: break-all;
+  }
+  footer {
+    padding: 6px 16px;
+    background: #1c1f26;
+    border-top: 1px solid #2a2e37;
+    font-size: 11px;
+    color: #7a8090;
+  }
+  .row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+</style>
+</head>
+<body>
+  <header>
+    <h1>BitCrack2</h1>
+    <label>Puzzle # <input type="number" id="puzzle" min="1" max="160" value="71"></label>
+    <label id="workersLabel">Workers <input type="number" id="workers" min="1"></label>
+    <label>Mode
+      <select id="mode">
+        <option value="sequential">sequential</option>
+        <option value="random">random</option>
+      </select>
+    </label>
+    <button id="startBtn">Start</button>
+    <button id="stopBtn" disabled>Stop</button>
+    <span id="status">idle</span>
+  </header>
+  <pre id="log"></pre>
+  <footer id="workDir">Data directory: (loading...)</footer>
+  <script src="renderer.js"></script>
+</body>
+</html>

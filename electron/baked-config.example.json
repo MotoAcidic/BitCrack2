@@ -1,0 +1,11 @@
+{
+  "_comment": "Generated automatically by scripts/bake-config.js from config/local.json every time you run `npm run gui:build` - don't hand-edit electron/baked-config.json, it gets overwritten. This example just shows the shape; the real generated file is gitignored since it holds real secrets once built. `supabase.key` here is the PUBLISHABLE/anon key only (safe to distribute - RLS + SECURITY DEFINER functions restrict what it can do) - never the secret/service_role key.",
+  "discordWebhooks": {
+    "log": "https://discord.com/api/webhooks/000000000000000000/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "solved": "https://discord.com/api/webhooks/000000000000000000/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+  },
+  "supabase": {
+    "url": "https://your-project.supabase.co",
+    "key": "sb_publishable_..."
+  }
+}

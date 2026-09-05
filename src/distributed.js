@@ -53,71 +53,27 @@ function rpc(config, fn, args) {
   return request(config.url, config.key, `/rest/v1/rpc/${fn}`, args);
 }
 
-// Upserts the run row if it doesn't already exist (does nothing if it does -
+// Creates the run row if it doesn't already exist (does nothing if it does -
 // so the first machine to start a given puzzle/range "creates" the run and
-// every later machine/process just joins it). Uses PostgREST's upsert with
-// on_conflict + ignore-duplicates via a plain POST with Prefer header.
-function ensureRun(config, { id, start, end, chunkSize, targetHash160s }) {
-  return new Promise((resolve, reject) => {
-    const target = new URL('/rest/v1/puzzle_runs', config.url);
-    const payload = JSON.stringify([{
-      id,
-      start_key: start.toString(),
-      end_key: end.toString(),
-      chunk_size: chunkSize.toString(),
-      target_hash160s: targetHash160s
-    }]);
-    const req = https.request(
-      {
-        hostname: target.hostname,
-        path: target.pathname + '?on_conflict=id',
-        method: 'POST',
-        headers: {
-          apikey: config.key,
-          Authorization: `Bearer ${config.key}`,
-          'Content-Type': 'application/json',
-          Prefer: 'resolution=ignore-duplicates',
-          'Content-Length': Buffer.byteLength(payload)
-        },
-        timeout: 15000
-      },
-      (res) => {
-        res.resume();
-        if (res.statusCode >= 200 && res.statusCode < 300) resolve();
-        else reject(new Error(`ensureRun failed: HTTP ${res.statusCode}`));
-      }
-    );
-    req.on('timeout', () => req.destroy(new Error('Supabase request timed out')));
-    req.on('error', reject);
-    req.write(payload);
-    req.end();
+// every later machine/process just joins it). Goes through the ensure_run
+// RPC (SECURITY DEFINER) rather than a direct table insert - the anon/
+// publishable key baked into a distributed build has no direct table
+// access at all once RLS is on, by design.
+async function ensureRun(config, { id, start, end, chunkSize, targetHash160s }) {
+  await rpc(config, 'ensure_run', {
+    p_id: id,
+    p_start_key: start.toString(),
+    p_end_key: end.toString(),
+    p_chunk_size: chunkSize.toString(),
+    p_target_hash160s: targetHash160s
   });
 }
 
-function getRun(config, id) {
-  return new Promise((resolve, reject) => {
-    const target = new URL(`/rest/v1/puzzle_runs?id=eq.${encodeURIComponent(id)}&select=*`, config.url);
-    https.get(
-      {
-        hostname: target.hostname,
-        path: target.pathname + target.search,
-        headers: { apikey: config.key, Authorization: `Bearer ${config.key}` },
-        timeout: 15000
-      },
-      (res) => {
-        let data = '';
-        res.on('data', (chunk) => { data += chunk; });
-        res.on('end', () => {
-          if (res.statusCode >= 200 && res.statusCode < 300) {
-            const rows = JSON.parse(data);
-            resolve(rows[0] || null);
-          } else {
-            reject(new Error(`getRun failed: HTTP ${res.statusCode} ${data}`));
-          }
-        });
-      }
-    ).on('error', reject).on('timeout', function () { this.destroy(new Error('Supabase request timed out')); });
-  });
+// Same reasoning as ensureRun - goes through the get_run RPC instead of a
+// direct table select.
+async function getRun(config, id) {
+  const rows = await rpc(config, 'get_run', { p_id: id });
+  return rows[0] || null;
 }
 
 // Returns { claimId, from, to } (BigInt from/to) or null if there's nothing

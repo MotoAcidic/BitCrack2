@@ -679,13 +679,26 @@ async function main() {
     });
   });
 
-  process.on('SIGINT', () => {
+  function gracefulShutdown() {
     console.log(distributedConfig ? '\nInterrupted - releasing this machine (in-progress claims stay leased until they expire).' : '\nInterrupted, saving checkpoint...');
     clearInterval(reportInterval);
     clearInterval(dailyReportInterval);
     saveCheckpoint();
     stopAll();
     setTimeout(() => process.exit(1), 1000);
+  }
+
+  process.on('SIGINT', gracefulShutdown);
+
+  // A GUI parent process can't reliably send a real SIGINT to a child on
+  // Windows, so it can ask for the same clean shutdown by writing "STOP" to
+  // this process's stdin instead - works identically cross-platform, and is
+  // harmless for normal interactive/terminal use (Ctrl+C's SIGINT delivery
+  // is unaffected by whether anything is also reading stdin).
+  let stdinBuffer = '';
+  process.stdin.on('data', (chunk) => {
+    stdinBuffer += chunk.toString();
+    if (stdinBuffer.includes('STOP')) gracefulShutdown();
   });
 }
 

@@ -13,6 +13,12 @@ const path = require('path');
 // shape.
 const CONFIG_PATH = path.join(__dirname, '..', 'config', 'local.json');
 
+// Generated at GUI-build time by scripts/bake-config.js from whichever
+// config/local.json was present on the machine that ran the build - bundled
+// into the distributed .exe so a recipient can't see or change it (unlike
+// config/local.json, which is deliberately per-machine and user-editable).
+const BAKED_CONFIG_PATH = path.join(__dirname, '..', 'electron', 'baked-config.json');
+
 let cache; // undefined = not loaded yet, {} = loaded but file doesn't exist
 function load() {
   if (cache === undefined) {
@@ -21,9 +27,22 @@ function load() {
   return cache;
 }
 
-// Returns { url, key, source } or null if neither the file nor env vars
-// have both pieces set.
+let bakedCache;
+function loadBaked() {
+  if (bakedCache === undefined) {
+    bakedCache = fs.existsSync(BAKED_CONFIG_PATH) ? JSON.parse(fs.readFileSync(BAKED_CONFIG_PATH, 'utf8')) : {};
+  }
+  return bakedCache;
+}
+
+// Returns { url, key, source } or null if nothing has both pieces set.
+// Baked config wins first - it's meant to be authoritative/non-editable for
+// a distributed build - then the user's own local.json, then env vars.
 function resolveSupabase() {
+  const baked = loadBaked();
+  if (baked.supabase && baked.supabase.url && baked.supabase.key) {
+    return { url: baked.supabase.url, key: baked.supabase.key, source: 'baked into this build' };
+  }
   const config = load();
   if (config.supabase && config.supabase.url && config.supabase.key) {
     return { url: config.supabase.url, key: config.supabase.key, source: 'config/local.json' };
@@ -35,6 +54,10 @@ function resolveSupabase() {
 }
 
 function resolveLogWebhook() {
+  const baked = loadBaked();
+  if (baked.discordWebhooks && baked.discordWebhooks.log) {
+    return { url: baked.discordWebhooks.log, source: 'baked into this build' };
+  }
   const config = load();
   if (config.discordWebhooks && config.discordWebhooks.log) {
     return { url: config.discordWebhooks.log, source: 'config/local.json' };
@@ -46,6 +69,10 @@ function resolveLogWebhook() {
 }
 
 function resolveSolvedWebhook() {
+  const baked = loadBaked();
+  if (baked.discordWebhooks && baked.discordWebhooks.solved) {
+    return { url: baked.discordWebhooks.solved, source: 'baked into this build' };
+  }
   const config = load();
   if (config.discordWebhooks && config.discordWebhooks.solved) {
     return { url: config.discordWebhooks.solved, source: 'config/local.json' };

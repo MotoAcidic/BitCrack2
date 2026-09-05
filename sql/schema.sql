@@ -20,10 +20,16 @@
 -- searching the same puzzle, which likely defaults to scanning sequentially
 -- from the low end same as we would otherwise.
 --
--- Security note: this schema has no RLS policies, i.e. it is NOT safe to
--- query with Supabase's anon/public key. BitCrack2 only ever uses the
--- service_role key, which bypasses RLS by design and must be kept secret
--- (env var only, never committed) - treat it like the Discord webhook URL.
+-- Security note: RLS is enabled on both tables with NO policies, so the
+-- anon/publishable key - the one meant to be baked into a distributed .exe
+-- handed to other people - has ZERO direct table access. All access goes
+-- through the functions below, which are SECURITY DEFINER (run with the
+-- privileges of whoever created them, bypassing RLS, regardless of which
+-- key called them) - this exposes exactly the operations this app needs
+-- (claim a zone, mark one done, report progress, mark solved) and nothing
+-- else. The owner's own secret/service_role key still has full access as
+-- normal (service_role always bypasses RLS) and is never baked into
+-- anything distributed - keep it in config/local.json or an env var only.
 -- The private key of a found puzzle is never written here; only a solved
 -- flag and which machine found it.
 
@@ -84,6 +90,48 @@ $$;
 
 create index if not exists claims_run_status_idx on claims (run_id, status);
 
+-- Lock down direct table access - RLS with no policies denies everyone
+-- except the table owner/superuser (which is what the SECURITY DEFINER
+-- functions below run as, so they're unaffected). Doesn't restrict the
+-- secret/service_role key at all - that always bypasses RLS by design.
+alter table puzzle_runs enable row level security;
+alter table claims enable row level security;
+
+-- Creates a run if it doesn't already exist (does nothing if it does) - so
+-- the first machine/key to start a given puzzle/range "creates" the run
+-- and everyone else just joins it. Replaces a direct REST insert against
+-- puzzle_runs, which no longer works for the publishable key now that RLS
+-- is on with no policies.
+create or replace function ensure_run(
+  p_id text, p_start_key text, p_end_key text, p_chunk_size text, p_target_hash160s text[]
+)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  insert into puzzle_runs (id, start_key, end_key, chunk_size, target_hash160s)
+  values (p_id, p_start_key, p_end_key, p_chunk_size, p_target_hash160s)
+  on conflict (id) do nothing;
+end;
+$$;
+
+-- Replaces a direct REST select against puzzle_runs, same reasoning as
+-- ensure_run above.
+create or replace function get_run(p_id text)
+returns table(
+  id text, start_key text, end_key text, chunk_size text,
+  target_hash160s text[], solved boolean, solved_by text, solved_at timestamptz
+)
+language sql
+security definer
+set search_path = public
+as $$
+  select id, start_key, end_key, chunk_size, target_hash160s, solved, solved_by, solved_at
+  from puzzle_runs where id = p_id;
+$$;
+
 -- Atomically hands out a zone for a run: first tries to reclaim an expired
 -- lease (crash recovery, oldest first), otherwise picks a RANDOM
 -- not-yet-claimed zone index. Returns zero rows if the run is solved or
@@ -103,6 +151,8 @@ create index if not exists claims_run_status_idx on claims (run_id, status);
 create or replace function claim_next_chunk(p_run_id text, p_worker_id text, p_lease_seconds int)
 returns table(claim_id bigint, from_key text, to_key text)
 language plpgsql
+security definer
+set search_path = public
 as $$
 declare
   v_run puzzle_runs%rowtype;
@@ -201,6 +251,8 @@ $$;
 create or replace function complete_chunk(p_claim_id bigint, p_worker_id text)
 returns void
 language sql
+security definer
+set search_path = public
 as $$
   update claims set status = 'done'
   where id = p_claim_id and claimed_by = p_worker_id and status = 'active';
@@ -212,6 +264,8 @@ $$;
 create or replace function mark_solved(p_run_id text, p_worker_id text)
 returns boolean
 language plpgsql
+security definer
+set search_path = public
 as $$
 declare
   v_count int;
@@ -228,6 +282,8 @@ $$;
 create or replace function run_progress(p_run_id text)
 returns table(zones_claimed bigint, zones_done bigint, keys_claimed text)
 language sql
+security definer
+set search_path = public
 as $$
   select
     count(*)::bigint,
@@ -235,3 +291,12 @@ as $$
     coalesce(sum(to_key::numeric - from_key::numeric + 1), 0)::text
   from claims where run_id = p_run_id;
 $$;
+
+-- Explicit grants rather than relying on default PUBLIC-executable
+-- behavior - anon is the role Supabase's publishable key maps to.
+grant execute on function ensure_run(text, text, text, text, text[]) to anon, authenticated;
+grant execute on function get_run(text) to anon, authenticated;
+grant execute on function claim_next_chunk(text, text, int) to anon, authenticated;
+grant execute on function complete_chunk(bigint, text) to anon, authenticated;
+grant execute on function mark_solved(text, text) to anon, authenticated;
+grant execute on function run_progress(text) to anon, authenticated;

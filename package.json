@@ -13,10 +13,41 @@
   },
   "scripts": {
     "selftest": "node test/keys.selftest.js",
-    "solve": "node bin/solve.js"
+    "solve": "node bin/solve.js",
+    "gui": "electron .",
+    "prebuild:bake": "node scripts/bake-config.js",
+    "gui:build": "npm run prebuild:bake && electron-builder --win portable"
   },
+  "main": "electron/main.js",
   "dependencies": {
     "bs58check": "^3.0.1",
     "secp256k1": "^5.0.2"
-  }
+  },
+  "devDependencies": {
+    "electron": "^31.7.7",
+    "electron-builder": "^24.13.3"
+  },
+  "build": {
+    "appId": "com.motoacidic.bitcrack2",
+    "productName": "BitCrack2",
+    "asarUnpack": [
+      "bin/**/*",
+      "src/**/*",
+      "data/**/*",
+      "electron/**/*",
+      "node_modules/**/*"
+    ],
+    "files": [
+      "electron/**/*",
+      "bin/**/*",
+      "src/**/*",
+      "data/**/*",
+      "package.json",
+      "!config/local.json"
+    ],
+    "win": {
+      "target": "portable"
+    }
+  },
+  "packageManager": "npm@10.8.2+sha512.c7f0088c520a46596b85c6f8f1da943400199748a0f7ea8cb8df75469668dc26f6fb3ba26df87e2884a5ebe91557292d0f3db7d0929cdb4f14910c3032ac81fb"
 }
