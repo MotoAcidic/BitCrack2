@@ -60,6 +60,8 @@ Options:
 - `--workers <n>` - worker threads (default: all CPU cores)
 - `--checkpoint <path>` - checkpoint file (default: `./checkpoint.<puzzle-or-range>.json`)
 - `--resume` - resume from the checkpoint file instead of `--start`
+- `--no-rotate` - a fresh sequential run starts at a random point in the range and wraps around by default (see below); this disables that and starts at `--start` like before. No effect on `--resume` or `--mode random`.
+- `--reshard` - when resuming, redistribute the checkpoint's remaining (not yet scanned) work across a new `--workers` count, instead of keeping whatever count it was saved with. Use this after moving to a machine with a different core count. Requires both an existing checkpoint and `--workers`.
 - `--report-interval <ms>` - progress print / checkpoint-save interval (default: `5000`)
 - `--discord-webhook <url>` - Discord webhook to notify on a match or a worker crash (or set `DISCORD_WEBHOOK_URL` instead, so the URL isn't in shell history/process listings)
 - `--daily-report-interval <ms>` - Discord progress-summary interval (default: `86400000` = 24h)
@@ -73,6 +75,29 @@ and resuming exact: each worker just remembers the last key it checked.
 **Random mode** has each worker repeatedly sample a random key from the full
 range. No exact resume (there's nothing to resume - it's memoryless), but no
 need to coordinate a range split either.
+
+**Randomized starting point:** a fresh sequential run picks one random point
+in the range, scans forward from there, and wraps back around to the start -
+covering the whole range exactly once, at full incremental speed throughout.
+The point of this: if you always start at the literal beginning of a puzzle's
+range (the default anyone would get), you're duplicating exactly whatever
+anyone else's default run - or an existing pool - has already covered. Order
+never affects coverage or success odds, so a single random start is enough to
+decorrelate from that without any speed cost. The chosen point is saved in
+the checkpoint so a resume continues from the same rotation. Use `--no-rotate`
+to start at `--start` instead (old behavior).
+
+**Moving to a different machine / more cores:** copy both the repo and the
+checkpoint file to the new machine, run `npm install` there (native bindings
+are platform-specific, so `node_modules` itself won't carry over), then run
+the same command - it resumes automatically. If the new machine has a
+different core count than what the checkpoint was saved with, add
+`--reshard --workers <n>` once to redistribute the *remaining* work across
+the new count (nothing already covered gets rescanned, nothing gets skipped):
+
+```bash
+node bin/solve.js --puzzle 71 --reshard --workers 64
+```
 
 On a match, full key details are printed and appended to `found.txt`, and all
 workers stop immediately.

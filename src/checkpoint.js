@@ -17,6 +17,11 @@ function save(filePath, state) {
   fs.renameSync(tmpPath, filePath);
 }
 
+// A worker's assignment is a list of real {from,to} parts (usually 1) plus
+// where it left off. Checkpoints from before per-puzzle rotation/reshard
+// existed stored a single {from,to,current} per worker directly - migrate
+// those transparently into a single-part list so old progress still resumes
+// exactly (pivot defaults to `start`, i.e. no rotation, matching old runs).
 function load(filePath) {
   if (!fs.existsSync(filePath)) return null;
   const raw = JSON.parse(fs.readFileSync(filePath, 'utf8'));
@@ -24,11 +29,13 @@ function load(filePath) {
     ...raw,
     start: BigInt(raw.start),
     end: BigInt(raw.end),
-    workers: raw.workers.map((w) => ({
-      from: BigInt(w.from),
-      to: BigInt(w.to),
-      current: BigInt(w.current)
-    }))
+    pivot: raw.pivot !== undefined ? BigInt(raw.pivot) : BigInt(raw.start),
+    workers: raw.workers.map((w) => {
+      const parts = w.parts
+        ? w.parts.map((p) => ({ from: BigInt(p.from), to: BigInt(p.to) }))
+        : [{ from: BigInt(w.from), to: BigInt(w.to) }];
+      return { parts, current: BigInt(w.current) };
+    })
   };
 }
 

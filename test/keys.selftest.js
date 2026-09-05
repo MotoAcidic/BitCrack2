@@ -6,10 +6,15 @@
 // code, run via `npm run selftest`.
 
 const assert = require('assert');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
 const keys = require('../src/keys');
-const { rangeForPuzzle, splitRange } = require('../src/range');
+const { rangeForPuzzle, splitRange, rotatedSegments } = require('../src/range');
+const { splitSegments, totalLength } = require('../src/segments');
 const { buildTargetSet } = require('../src/target');
 const { getPuzzle } = require('../src/puzzles');
+const checkpoint = require('../src/checkpoint');
 
 function test(name, fn) {
   try {
@@ -83,6 +88,91 @@ test('data/puzzles.json has all 160 puzzles with no duplicate addresses', () => 
     const puzzle = getPuzzle(i);
     assert.ok(!addresses.has(puzzle.address), `duplicate address at puzzle #${i}`);
     addresses.add(puzzle.address);
+  }
+});
+
+// Flattens a chunk list (each chunk = array of {from,to} parts) into the
+// full ordered list of real keys it covers, for exhaustiveness checks below.
+function coveredKeys(chunks) {
+  const keys_ = [];
+  for (const parts of chunks) {
+    for (const part of parts) {
+      for (let k = part.from; k <= part.to; k++) keys_.push(k);
+    }
+  }
+  return keys_;
+}
+
+test('splitSegments on a single segment matches splitRange exactly (1 part per chunk)', () => {
+  const start = 1n;
+  const end = 1000003n;
+  const chunks = splitSegments([{ from: start, to: end }], 7);
+  const viaSplitRange = splitRange(start, end, 7);
+  assert.strictEqual(chunks.length, viaSplitRange.length);
+  chunks.forEach((parts, i) => {
+    assert.strictEqual(parts.length, 1, 'single-segment input should never fragment a chunk');
+    assert.strictEqual(parts[0].from, viaSplitRange[i].start);
+    assert.strictEqual(parts[0].to, viaSplitRange[i].end);
+  });
+});
+
+test('splitSegments over multiple segments covers every key exactly once, in order', () => {
+  const segments = [
+    { from: 100n, to: 149n }, // 50 keys
+    { from: 500n, to: 519n }, // 20 keys
+    { from: 1n, to: 9n } // 9 keys
+  ];
+  const chunks = splitSegments(segments, 6);
+  const got = coveredKeys(chunks);
+  const expected = [];
+  for (const seg of segments) for (let k = seg.from; k <= seg.to; k++) expected.push(k);
+  assert.strictEqual(got.length, expected.length);
+  for (let i = 0; i < expected.length; i++) {
+    assert.strictEqual(got[i], expected[i], `key at position ${i} should match the segments' concatenation order`);
+  }
+  assert.strictEqual(BigInt(got.length), totalLength(segments));
+});
+
+test('rotatedSegments + splitSegments covers the whole range exactly once for many random pivots/worker counts', () => {
+  const start = 1000n;
+  const end = 1000n + 9973n; // arbitrary, not a power of 2, not evenly divisible
+  const total = end - start + 1n;
+  const trials = [
+    { pivot: start, workers: 4 },
+    { pivot: start + 1n, workers: 4 },
+    { pivot: end, workers: 4 },
+    { pivot: start + total / 2n, workers: 5 },
+    { pivot: start + 1234n, workers: 13 },
+    { pivot: end - 1n, workers: 7 }
+  ];
+  for (const { pivot, workers } of trials) {
+    const segments = rotatedSegments(start, end, pivot);
+    const chunks = splitSegments(segments, workers);
+    const covered = new Set(coveredKeys(chunks).map((k) => k.toString()));
+    assert.strictEqual(BigInt(covered.size), total, `pivot=${pivot} workers=${workers}: expected ${total} unique keys, got ${covered.size}`);
+    for (let k = start; k <= end; k++) {
+      assert.ok(covered.has(k.toString()), `pivot=${pivot} workers=${workers}: missing key ${k}`);
+    }
+  }
+});
+
+test('checkpoint.load migrates a legacy (pre-rotation) checkpoint transparently', () => {
+  const tmpPath = path.join(os.tmpdir(), `bitcrack2-legacy-checkpoint-${process.pid}.json`);
+  fs.writeFileSync(tmpPath, JSON.stringify({
+    label: 'legacytest',
+    start: '1',
+    end: '1000',
+    mode: 'sequential',
+    workers: [{ from: '1', to: '500', current: '200' }, { from: '501', to: '1000', current: '501' }]
+  }));
+  try {
+    const loaded = checkpoint.load(tmpPath);
+    assert.strictEqual(loaded.pivot, 1n, 'legacy checkpoints have no pivot - should default to start (no rotation)');
+    assert.strictEqual(loaded.workers.length, 2);
+    assert.deepStrictEqual(loaded.workers[0].parts, [{ from: 1n, to: 500n }]);
+    assert.strictEqual(loaded.workers[0].current, 200n);
+  } finally {
+    fs.unlinkSync(tmpPath);
   }
 });
 

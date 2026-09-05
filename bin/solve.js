@@ -6,7 +6,9 @@ const path = require('path');
 const fs = require('fs');
 const { Worker } = require('worker_threads');
 
-const { rangeForPuzzle, parseHexBigInt, splitRange } = require('../src/range');
+const { rangeForPuzzle, parseHexBigInt, rotatedSegments } = require('../src/range');
+const { splitSegments } = require('../src/segments');
+const { randomBigIntInRange } = require('../src/random');
 const { buildTargetSet } = require('../src/target');
 const checkpoint = require('../src/checkpoint');
 const { sendDiscordAlert } = require('../src/alert');
@@ -39,6 +41,17 @@ Options:
   --resume                       Fail loudly if no checkpoint is found (otherwise optional -
                                     an existing checkpoint is auto-resumed by default)
   --fresh                        Ignore any existing checkpoint and start over from --start
+  --no-rotate                    Fresh sequential runs start at a random point in the range by
+                                    default (then wrap around) so you're not scanning the exact
+                                    same low end as everyone else's default run - this disables
+                                    that and starts at --start like before. No effect on --resume
+                                    (the original run's starting point is already fixed) or on
+                                    --mode random (already uniform regardless of start point).
+  --reshard                      When resuming, redistribute the checkpoint's remaining
+                                    (not yet scanned) work across a new --workers count instead
+                                    of leaving it split however many workers it was saved with.
+                                    Use this after moving to a machine with a different core
+                                    count. Requires both an existing checkpoint and --workers.
   --report-interval <ms>          Progress print/checkpoint-save interval (default: 5000)
   --discord-webhook <url>          Discord webhook to notify on a match or a worker crash.
                                     Precedence: this flag > config/webhooks.json[<puzzle>]
@@ -96,6 +109,12 @@ function parseArgs(argv) {
         break;
       case '--fresh':
         args.fresh = true;
+        break;
+      case '--no-rotate':
+        args.noRotate = true;
+        break;
+      case '--reshard':
+        args.reshard = true;
         break;
       case '--report-interval':
         args.reportIntervalMs = Number(next());
@@ -178,6 +197,10 @@ function main() {
 
   const checkpointPath = args.checkpointPath || checkpoint.defaultPathFor(label);
 
+  if (args.fresh && args.reshard) {
+    throw new Error('--fresh and --reshard are contradictory (--fresh discards the checkpoint --reshard would redistribute)');
+  }
+
   // Auto-resume by default if a checkpoint is sitting there - a crash/reboot
   // shouldn't silently throw away progress just because nobody remembered to
   // pass --resume. --fresh explicitly discards it; --resume is now only
@@ -186,8 +209,15 @@ function main() {
   if (args.resume && !existingCheckpoint) {
     throw new Error(`--resume given but no checkpoint found at ${checkpointPath}`);
   }
+  if (args.reshard && !existingCheckpoint) {
+    throw new Error(`--reshard given but no checkpoint found at ${checkpointPath} to reshard`);
+  }
+  if (args.reshard && !args.workers) {
+    throw new Error('--reshard requires --workers <n> (the worker count to redistribute the remaining work into)');
+  }
 
   let workerRanges;
+  let pivot;
   if (existingCheckpoint) {
     if (existingCheckpoint.start !== start || existingCheckpoint.end !== end) {
       throw new Error(`Checkpoint at ${checkpointPath} is for a different range than requested`);
@@ -198,20 +228,63 @@ function main() {
         `but --mode ${args.mode} was requested. Pass --fresh to discard it and start over in the new mode.`
       );
     }
-    workerRanges = existingCheckpoint.workers.map((w) => ({ from: w.from, to: w.to, current: w.current }));
-    console.log(`Found existing checkpoint at ${checkpointPath} - resuming automatically (${workerRanges.length} workers).`);
-    console.log('(Pass --fresh to ignore it and start over instead.)');
-    if (args.workers && args.workers !== workerRanges.length) {
-      console.log(`Note: --workers ${args.workers} ignored; using the ${workerRanges.length} worker chunks saved in the checkpoint.`);
+    pivot = existingCheckpoint.pivot;
+
+    if (args.reshard) {
+      // Gather what's genuinely left to check (parts already fully passed
+      // are dropped; the part a worker was mid-way through is truncated to
+      // start from where it actually left off) and redistribute that across
+      // the new worker count - no work is lost or double-counted.
+      const remaining = [];
+      for (const w of existingCheckpoint.workers) {
+        for (const part of w.parts) {
+          if (part.to < w.current) continue;
+          remaining.push({ from: part.from < w.current ? w.current : part.from, to: part.to });
+        }
+      }
+      if (remaining.length === 0) {
+        workerRanges = [];
+        console.log('Nothing left to reshard - the checkpoint shows this range as already fully covered.');
+      } else {
+        workerRanges = splitSegments(remaining, args.workers).map((parts) => ({ parts, current: parts[0].from }));
+        console.log(`Resharded remaining work from ${existingCheckpoint.workers.length} to ${workerRanges.length} workers.`);
+      }
+    } else {
+      workerRanges = existingCheckpoint.workers.map((w) => ({ parts: w.parts, current: w.current }));
+      console.log(`Found existing checkpoint at ${checkpointPath} - resuming automatically (${workerRanges.length} workers).`);
+      console.log('(Pass --fresh to ignore it and start over instead, or --reshard --workers <n> to redistribute onto a different worker count.)');
+      if (args.workers && args.workers !== workerRanges.length) {
+        console.log(`Note: --workers ${args.workers} ignored; using the ${workerRanges.length} worker chunks saved in the checkpoint. (Use --reshard to actually change this.)`);
+      }
     }
   } else {
     const workerCount = args.workers || os.cpus().length;
     if (args.mode === 'random') {
-      workerRanges = Array.from({ length: workerCount }, () => ({ from: start, to: end, current: start }));
+      pivot = start;
+      workerRanges = Array.from({ length: workerCount }, () => ({ parts: [{ from: start, to: end }], current: start }));
     } else {
-      workerRanges = splitRange(start, end, workerCount).map((r) => ({ from: r.start, to: r.end, current: r.start }));
+      // A fresh sequential run starts at a random point and wraps around by
+      // default, so it isn't scanning the exact same low end of the range
+      // as everyone else's default run - order never affects coverage or
+      // success odds, only decorrelation from other independent searchers.
+      pivot = args.noRotate ? start : randomBigIntInRange(start, end);
+      const segments = rotatedSegments(start, end, pivot);
+      workerRanges = splitSegments(segments, workerCount).map((parts) => ({ parts, current: parts[0].from }));
     }
     console.log(args.fresh ? 'Starting fresh (--fresh given, ignoring any existing checkpoint).' : 'Starting fresh (no existing checkpoint found).');
+    if (args.mode === 'sequential') {
+      console.log(
+        pivot === start
+          ? 'Starting at the low end of the range (--no-rotate given).'
+          : `Starting at a random point in the range (0x${pivot.toString(16)}) and wrapping around, to decorrelate from other default runs.`
+      );
+    }
+  }
+
+  if (workerRanges.length === 0) {
+    // Only reachable via --reshard finding nothing left; nothing to spawn,
+    // nothing to wait on - let main() return and the process exit naturally.
+    return;
   }
 
   const perPuzzleWebhook = args.puzzle !== undefined ? getWebhookForPuzzle(args.puzzle) : undefined;
@@ -253,8 +326,9 @@ function main() {
       start,
       end,
       mode: args.mode,
+      pivot,
       updatedAt: new Date().toISOString(),
-      workers: workerRanges.map((r, i) => ({ from: r.from, to: r.to, current: positions[i] }))
+      workers: workerRanges.map((r, i) => ({ parts: r.parts, current: positions[i] }))
     });
   }
 
@@ -267,16 +341,35 @@ function main() {
     );
   }
 
-  // Sum of how far each worker chunk has advanced from its original start
-  // (not its resume point), so this stays accurate across restarts/resumes -
-  // it's read from `positions` (live) and `workerRanges[i].from` (fixed).
+  // How many keys of a worker's assignment are done: parts fully behind
+  // `current` count in full, the part `current` sits in counts partially,
+  // parts not yet reached count as zero. Works the same whether a worker
+  // has one contiguous part (the common case) or several (after a rotation
+  // wrap-point or a reshard boundary landed inside its assignment).
+  function keysCompletedForParts(parts, current) {
+    let completed = 0n;
+    for (const part of parts) {
+      if (part.to < current) {
+        completed += part.to - part.from + 1n;
+      } else if (part.from <= current) {
+        completed += current - part.from;
+        break;
+      } else {
+        break;
+      }
+    }
+    return completed;
+  }
+
+  // Sum of completed keys across all workers, from `positions` (live) and
+  // each worker's fixed `parts` - stays accurate across restarts, resumes,
+  // and reshards.
   function computeCumulativeProgress() {
     const totalRange = end - start + 1n;
     let totalChecked = 0n;
     for (let i = 0; i < workerRanges.length; i++) {
-      totalChecked += positions[i] - workerRanges[i].from;
+      totalChecked += keysCompletedForParts(workerRanges[i].parts, positions[i]);
     }
-    if (totalChecked < 0n) totalChecked = 0n;
     return { totalChecked, totalRange };
   }
 
@@ -319,7 +412,9 @@ function main() {
     const banner = [
       '',
       '################ MATCH FOUND ################',
-      `private key (hex): ${msg.privateKeyHex}`,
+      `private key (decimal): ${msg.privateKeyDecimal}`,
+      `private key (hex, plain):  ${msg.privateKeyHexPlain}`,
+      `private key (hex, padded to 32 bytes): ${msg.privateKeyHex}`,
       `WIF (compressed):   ${msg.wifCompressed}`,
       `WIF (uncompressed): ${msg.wifUncompressed}`,
       `public key (compressed):   ${msg.publicKeyCompressedHex}`,
@@ -363,8 +458,7 @@ function main() {
     const worker = new Worker(path.join(__dirname, '..', 'src', 'worker.js'), {
       workerData: {
         workerId,
-        from: range.from.toString(),
-        to: range.to.toString(),
+        parts: range.parts.map((p) => ({ from: p.from.toString(), to: p.to.toString() })),
         current: range.current.toString(),
         mode: args.mode,
         targetHash160s,

@@ -10,3 +10,63 @@ public key (uncompressed): 0479be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f
 address (compressed):   1BgGZ9tcN4rm9KBzDn7KprQz87SZ26SAMH
 address (uncompressed): 1EHNa6Q4Jz2uvNExL497mE43ikXhwF6kZm
 ##############################################
+2026-09-05T13:59:42.233Z
+
+################ MATCH FOUND ################
+private key (hex): 000000000000000000000000000000000000000000000000000000000000d431
+WIF (compressed):   KwDiBf89QgGbjEhKnhXJuH7LrciVrZi3qYjgd9M7rFc9ReLiTfiG
+WIF (uncompressed): 5HpHagT65TZzG1PH3CSu63k8DbpvD8s5ip4nEB3kEstTqBsqkXu
+public key (compressed):   039d2d304374a5d5571d7d8c39db99c8eed149767dcaf70be1a356a08376caa34f
+public key (uncompressed): 049d2d304374a5d5571d7d8c39db99c8eed149767dcaf70be1a356a08376caa34f10d960983fcdeb4ca99b41c2e846add30c0dec73de02aae3aef5f609a70309a5
+address (compressed):   1LyU4sEBhtK4Qw3LxVErNSnWDNUebk4iRk
+address (uncompressed): 1JLfZCBXn3e88hHaNjYyMBnXVNLydckFfW
+##############################################
+
+2026-09-05T14:00:48.954Z
+
+################ MATCH FOUND ################
+private key (hex): 0000000000000000000000000000000000000000000000000000000000000384
+WIF (compressed):   KwDiBf89QgGbjEhKnhXJuH7LrciVrZi3qYjgd9M7rFUEmYgmZChx
+WIF (uncompressed): 5HpHagT65TZzG1PH3CSu63k8DbpvD8s5ip4nEB3kEsrfvBwf32F
+public key (compressed):   03906664fc1671f662371d2ac838eaab7c63c252ab3c243c2bdc3d1bff8a4cdef0
+public key (uncompressed): 04906664fc1671f662371d2ac838eaab7c63c252ab3c243c2bdc3d1bff8a4cdef06af85bb32c59f221686eb8729630c22874341a82910edb289dda372e2bf6c371
+address (compressed):   15mutyiP2rbdLqRTTAJquoyDwssNfzNfb1
+address (uncompressed): 18LYn2m8Mg7eyrC5e5ToS4BU8io6MgznpD
+##############################################
+
+2026-09-05T14:25:02.891Z
+
+################ MATCH FOUND ################
+private key (hex): 0000000000000000000000000000000000000000000000000000000000000003
+WIF (compressed):   KwDiBf89QgGbjEhKnhXJuH7LrciVrZi3qYjgd9M7rFU74sHUHy8S
+WIF (uncompressed): 5HpHagT65TZzG1PH3CSu63k8DbpvD8s5ip4nEB3kEsreB1FQ8BZ
+public key (compressed):   02f9308a019258c31049344f85f89d5229b531c845836f99b08601f113bce036f9
+public key (uncompressed): 04f9308a019258c31049344f85f89d5229b531c845836f99b08601f113bce036f9388f7b0f632de8140fe337e62a37f3566500a99934c2231b6cb9fd7584b8e672
+address (compressed):   1CUNEBjYrCn2y1SdiUMohaKUi4wpP326Lb
+address (uncompressed): 1NZUP3JAc9JkmbvmoTv7nVgZGtyJjirKV1
+##############################################
+
+2026-09-05T14:25:44.990Z
+
+################ MATCH FOUND ################
+private key (hex): 0000000000000000000000000000000000000000000000000000000000000007
+WIF (compressed):   KwDiBf89QgGbjEhKnhXJuH7LrciVrZi3qYjgd9M7rFU76rnZwVdz
+WIF (uncompressed): 5HpHagT65TZzG1PH3CSu63k8DbpvD8s5ip4nEB3kEsreBR6zCMU
+public key (compressed):   025cbdf0646e5db4eaa398f365f2ea7a0e3d419b7e0330e39ce92bddedcac4f9bc
+public key (uncompressed): 045cbdf0646e5db4eaa398f365f2ea7a0e3d419b7e0330e39ce92bddedcac4f9bc6aebca40ba255960a3178d6d861a54dba813d0b813fde7b5a5082628087264da
+address (compressed):   19ZewH8Kk1PDbSNdJ97FP4EiCjTRaZMZQA
+address (uncompressed): 1BYbgHpSKQCtMrQfwN6b6n5S718EJkEJ41
+##############################################
+
+2026-09-05T14:26:12.793Z
+
+################ MATCH FOUND ################
+private key (hex): 0000000000000000000000000000000000000000000000000000000000000008
+WIF (compressed):   KwDiBf89QgGbjEhKnhXJuH7LrciVrZi3qYjgd9M7rFU77MfhviY5
+WIF (uncompressed): 5HpHagT65TZzG1PH3CSu63k8DbpvD8s5ip4nEB3kEsreBbMaQX1
+public key (compressed):   022f01e5e15cca351daff3843fb70f3c2f0a1bdd05e5af888a67784ef3e10a2a01
+public key (uncompressed): 042f01e5e15cca351daff3843fb70f3c2f0a1bdd05e5af888a67784ef3e10a2a015c4da8a741539949293d082a132d13b4c2e213d6ba5b7617b5da2cb76cbde904
+address (compressed):   1EhqbyUMvvs7BfL8goY6qcPbD6YKfPqb7e
+address (uncompressed): 1JMcEcKXQ7xA7JLAMPsBmHz68bzugYtdrv
+##############################################
+

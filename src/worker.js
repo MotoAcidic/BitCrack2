@@ -6,10 +6,13 @@ const { randomBigIntInRange } = require('./random');
 
 const PROGRESS_BATCH = 4096;
 
-const { workerId, from, to, current, mode, targetHash160s, reportIntervalMs } = workerData;
+const { workerId, parts, current, mode, targetHash160s, reportIntervalMs } = workerData;
 
-const fromBig = BigInt(from);
-const toBig = BigInt(to);
+// Real, contiguous BigInt sub-ranges to process in order (usually 1; more
+// than 1 only for a worker whose assignment straddles a rotation wrap-point
+// or a reshard boundary). random mode gets a single part spanning the full
+// sampling range - it doesn't walk `parts` sequentially like sequential mode.
+const workerParts = parts.map((p) => ({ from: BigInt(p.from), to: BigInt(p.to) }));
 const startBig = BigInt(current);
 const targetSet = new Set(targetHash160s);
 
@@ -48,43 +51,70 @@ function reportProgress(currentPos, keysChecked) {
   });
 }
 
-async function runSequential() {
-  let currentKey = startBig;
-  if (currentKey > toBig) return;
+// Scans [fromKey, toKey] inclusive via incremental EC point-addition.
+// Returns 'found' | 'stopped' | 'done'. Reports its own progress/batching so
+// the caller just needs to react to the outcome.
+async function scanRange(fromKey, toKey, reportState) {
+  if (fromKey > toKey) return 'done';
 
+  let currentKey = fromKey;
   let pubKey = keys.pubKeyFromPrivKey(keys.bigIntToPrivKeyBuffer(currentKey), true);
-  let sinceReport = 0;
-  let lastReportAt = Date.now();
 
-  while (currentKey <= toBig) {
+  while (currentKey <= toKey) {
     const match = checkMatch(currentKey, pubKey);
     if (match !== null) {
       reportFound(match);
-      return;
+      return 'found';
     }
 
-    sinceReport++;
-    if (sinceReport >= PROGRESS_BATCH) {
+    reportState.sinceReport++;
+    if (reportState.sinceReport >= PROGRESS_BATCH) {
       await yieldToEventLoop();
-      if (stopRequested) return;
+      if (stopRequested) {
+        reportProgress(currentKey, reportState.sinceReport);
+        reportState.sinceReport = 0;
+        return 'stopped';
+      }
 
       const now = Date.now();
-      if (now - lastReportAt >= reportIntervalMs || currentKey + 1n > toBig) {
-        reportProgress(currentKey, sinceReport);
-        sinceReport = 0;
-        lastReportAt = now;
+      if (now - reportState.lastReportAt >= reportIntervalMs || currentKey + 1n > toKey) {
+        reportProgress(currentKey, reportState.sinceReport);
+        reportState.sinceReport = 0;
+        reportState.lastReportAt = now;
       }
     }
 
     const nextKey = currentKey + 1n;
-    if (nextKey > toBig) break;
+    if (nextKey > toKey) break;
     pubKey = keys.nextPubKey(pubKey);
     currentKey = nextKey;
   }
-  reportProgress(toBig, sinceReport);
+  return 'done';
+}
+
+async function runSequential() {
+  const reportState = { sinceReport: 0, lastReportAt: Date.now() };
+
+  // Find the part `current` falls in (or the next not-yet-done part) -
+  // parts before it are already fully covered from a prior run/resume.
+  const startPartIdx = workerParts.findIndex((p) => p.to >= startBig);
+  if (startPartIdx === -1) return; // nothing left to do
+
+  for (let i = startPartIdx; i < workerParts.length; i++) {
+    const part = workerParts[i];
+    const from = i === startPartIdx && startBig > part.from ? startBig : part.from;
+    const outcome = await scanRange(from, part.to, reportState);
+    if (outcome !== 'done') return; // found or stopped - already reported
+    if (reportState.sinceReport > 0) {
+      reportProgress(part.to, reportState.sinceReport);
+      reportState.sinceReport = 0;
+      reportState.lastReportAt = Date.now();
+    }
+  }
 }
 
 async function runRandom() {
+  const { from: fromBig, to: toBig } = workerParts[0];
   let sinceReport = 0;
   let lastReportAt = Date.now();
   let lastPos = fromBig;

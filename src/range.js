@@ -42,8 +42,25 @@ function splitRange(start, end, count) {
   return chunks;
 }
 
+// Express [start, end] as a sequence of segments starting at `pivot` and
+// wrapping back around to cover [start, pivot-1] - the whole range, in the
+// same total order-independent coverage, just not starting at `start`.
+// Order never affects coverage/success odds; this only decorrelates a fresh
+// run from anyone else who defaults to starting at the low end of the range.
+function rotatedSegments(start, end, pivot) {
+  if (pivot < start || pivot > end) {
+    throw new Error(`pivot ${pivot} is outside [${start}, ${end}]`);
+  }
+  if (pivot === start) return [{ from: start, to: end }];
+  return [
+    { from: pivot, to: end },
+    { from: start, to: pivot - 1n }
+  ];
+}
+
 module.exports = {
   rangeForPuzzle,
   parseHexBigInt,
-  splitRange
+  splitRange,
+  rotatedSegments
 };

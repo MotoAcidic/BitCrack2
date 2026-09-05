@@ -74,7 +74,9 @@ function derive(privKeyBigInt) {
   const pubUncompressed = secp256k1.publicKeyConvert(pubCompressed, false);
   const hashes = pubKeyToHash160(pubCompressed);
   return {
+    privateKeyDecimal: privKeyBigInt.toString(),
     privateKeyHex: privKeyBuf.toString('hex'),
+    privateKeyHexPlain: privKeyBigInt.toString(16),
     wifCompressed: privKeyToWIF(privKeyBuf, true),
     wifUncompressed: privKeyToWIF(privKeyBuf, false),
     publicKeyCompressedHex: Buffer.from(pubCompressed).toString('hex'),
