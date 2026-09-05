@@ -413,6 +413,7 @@ async function main() {
   const startTime = Date.now();
   let sessionKeysChecked = 0n;
   let found = false;
+  let distributedErrorAlerted = false;
   const workers = [];
   const positions = workerRanges.map((r) => r.current);
   // process.exit() aborts in-flight I/O, so every Discord alert's promise is
@@ -626,6 +627,16 @@ async function main() {
         positions[msg.workerId] = BigInt(msg.current);
       } else if (msg.type === 'found') {
         handleFound(msg);
+      } else if (msg.type === 'distributed-error') {
+        // Always visible locally - a Supabase call failing repeatedly (a
+        // schema bug, bad credentials, network issue) must never fail
+        // silently, or every worker just retries forever with zero signal
+        // anything is wrong (this is exactly how a real bug hid earlier).
+        console.error(`Worker ${msg.workerId}: ${msg.message}`);
+        if (!distributedErrorAlerted) {
+          distributedErrorAlerted = true;
+          alert(`Distributed coordination error on ${os.hostname()} (${label}): ${msg.message}\nWorkers will keep retrying, but check this if it persists.`);
+        }
       }
     });
 

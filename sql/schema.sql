@@ -62,7 +62,15 @@ create table if not exists claims (
 -- table was verified empty before this migration; if you're adapting this
 -- schema for a project with real claims rows already in it, backfill
 -- zone_index for existing rows before adding these constraints.
-alter table claims add column if not exists zone_index bigint;
+--
+-- numeric, not bigint: a puzzle's total zone count (range size / chunk
+-- size) can vastly exceed bigint's ~9.2*10^18 ceiling - puzzle #111 alone
+-- has ~2.6*10^26 zones at the default chunk size. Confirmed live: bigint
+-- here throws "bigint out of range" on every claim attempt for any
+-- sufficiently large puzzle (roughly #86+ at the default chunk size),
+-- silently starving every worker in a claim/sleep/retry loop.
+alter table claims add column if not exists zone_index numeric;
+alter table claims alter column zone_index type numeric using zone_index::numeric;
 alter table claims alter column zone_index set not null;
 do $$
 begin
@@ -104,7 +112,7 @@ declare
   v_chunk_size numeric;
   v_end numeric;
   v_total_zones numeric;
-  v_zone_index bigint;
+  v_zone_index numeric;
   v_attempt int;
 begin
   -- Lock and check `solved` FIRST, before even considering reclaiming an
@@ -141,8 +149,8 @@ begin
   v_total_zones := ceil((v_end - v_run.start_key::numeric + 1) / v_chunk_size);
 
   for v_attempt in 1..20 loop
-    v_zone_index := floor(random() * v_total_zones)::bigint;
-    v_from := v_run.start_key::numeric + v_zone_index::numeric * v_chunk_size;
+    v_zone_index := floor(random() * v_total_zones);
+    v_from := v_run.start_key::numeric + v_zone_index * v_chunk_size;
     v_to := least(v_from + v_chunk_size - 1, v_end);
 
     begin
@@ -157,8 +165,16 @@ begin
   end loop;
 
   -- Random probing didn't find a free zone in 20 tries - only realistic
-  -- when the zone space is nearly exhausted (small/test ranges). Fall back
-  -- to a direct search for the lowest unclaimed index.
+  -- when the zone space is nearly exhausted (small/test ranges), which
+  -- implies v_total_zones itself fits comfortably in a bigint (reaching
+  -- this point for a puzzle-sized zone count would require an already
+  -- astronomical number of claims - not realistic). Guard it explicitly
+  -- anyway so this path can never overflow the way the random-probe loop
+  -- above used to before it was switched to numeric.
+  if v_total_zones > 9000000000000000000 then
+    return; -- can't safely enumerate; effectively unreachable in practice
+  end if;
+
   select gs.idx into v_zone_index
   from generate_series(0, (v_total_zones - 1)::bigint) as gs(idx)
   where not exists (select 1 from claims c where c.run_id = p_run_id and c.zone_index = gs.idx)
@@ -168,7 +184,7 @@ begin
     return; -- truly nothing left
   end if;
 
-  v_from := v_run.start_key::numeric + v_zone_index::numeric * v_chunk_size;
+  v_from := v_run.start_key::numeric + v_zone_index * v_chunk_size;
   v_to := least(v_from + v_chunk_size - 1, v_end);
 
   insert into claims (run_id, zone_index, from_key, to_key, claimed_by, lease_expires_at)
