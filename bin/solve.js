@@ -287,7 +287,8 @@ function autofillPuzzleTarget(args) {
   if (puzzle.solved) {
     console.log(
       `Note: puzzle #${args.puzzle} shows as already solved as of when data/puzzles.json was last updated. ` +
-      `There's likely no unclaimed prize here - this will just find the (already public) private key.`
+      `There's likely no unclaimed prize here - this will just find the (already public) private key` +
+      (puzzle.privateKeyHex ? ` (already known: 0x${puzzle.privateKeyHex}).` : '.')
     );
   }
 }

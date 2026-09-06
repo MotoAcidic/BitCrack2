@@ -18,6 +18,8 @@ const detailAddr = document.getElementById('detailAddr');
 const detailStatus = document.getElementById('detailStatus');
 const detailReward = document.getElementById('detailReward');
 const detailRange = document.getElementById('detailRange');
+const solvedNotice = document.getElementById('solvedNotice');
+const solvedKey = document.getElementById('solvedKey');
 
 const useCpuCheckbox = document.getElementById('useCpu');
 const workersInput = document.getElementById('workers');
@@ -36,7 +38,9 @@ const statRunId = document.getElementById('statRunId');
 
 let puzzles = [];
 let selectedPuzzle = 71;
+let selectedPuzzleSolved = false;
 let activeFilter = 'all';
+let isRunning = false;
 
 function formatCommas(n) {
   return n.toLocaleString('en-US');
@@ -59,15 +63,20 @@ function renderPuzzleDetail(p) {
   detailStatus.style.color = p.solved ? 'var(--green)' : 'var(--orange)';
   detailReward.textContent = p.reward ? `${p.reward} BTC` : '-';
   detailRange.textContent = rangeSizeLabel(p.id);
+
+  solvedNotice.hidden = !p.solved;
+  if (p.solved) solvedKey.textContent = p.privateKeyHex || '(known, but not recorded in data/puzzles.json)';
 }
 
 function selectPuzzle(id) {
   selectedPuzzle = id;
   const p = puzzles.find((x) => x.id === id);
+  selectedPuzzleSolved = !!(p && p.solved);
   renderPuzzleDetail(p);
   for (const row of puzzleListEl.querySelectorAll('.puzzleRow')) {
     row.classList.toggle('selected', Number(row.dataset.id) === id);
   }
+  startBtn.disabled = isRunning || selectedPuzzleSolved;
 }
 
 function matchesFilter(p) {
@@ -157,7 +166,8 @@ function resetStats() {
 }
 
 function setRunning(running) {
-  startBtn.disabled = running;
+  isRunning = running;
+  startBtn.disabled = running || selectedPuzzleSolved;
   stopBtn.disabled = !running;
   useCpuCheckbox.disabled = running;
   workersInput.disabled = running || !useCpuCheckbox.checked;

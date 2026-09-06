@@ -241,15 +241,28 @@ node bin/solve.js --puzzle 71 --workers 8
 
 ## Puzzle data
 
-`data/puzzles.json` has every puzzle's target address (and a `solved` flag),
-sourced from [btcpuzzle.info](https://btcpuzzle.info/puzzle)'s own structured
-data and cross-checked programmatically against this tool's own range formula
-(every one of the 160 entries' implied range matched exactly, no duplicate or
-malformed addresses). `solved` is a snapshot from whenever this file was last
-regenerated - it only changes when someone actually solves a puzzle, but
-don't treat it as a live guarantee. If a puzzle you want isn't in the file
-(or you want to refresh solved/unsolved status), just pass `--address`
-manually instead, or regenerate the file from that site's data.
+`data/puzzles.json` has every puzzle's target address, `solved` flag, BTC
+`reward`, and (once solved) its `privateKeyHex` - regenerate it any time with:
+
+```bash
+node scripts/generate-puzzles.js
+```
+
+Sourced from [btcpuzzle.info](https://btcpuzzle.info/puzzle)'s own embedded
+page data, from two different fields on that one page that turned out to
+disagree in practice: address/solved/private-key come from its per-puzzle
+list, but `reward` is computed from its separate real on-chain balance
+lookup instead of that same list's own "reward" field - the latter is
+unreliable (several currently-unsolved puzzles show a $0 reward there even
+though real BTC sits at the address, almost certainly a site-side display
+gap rather than reality; the on-chain balance doesn't have this problem).
+Every entry is cross-checked against this tool's own range formula before
+being written - the script refuses to write anything if even one address's
+implied range doesn't match exactly, rather than silently writing a wrong
+entry. This is a snapshot from whenever the file was last regenerated - it
+only changes when someone actually solves a puzzle or a balance moves, but
+don't treat it as a live guarantee. If a puzzle you want isn't in the file,
+just pass `--address` manually instead.
 
 ## Checkpointing
 
