@@ -248,6 +248,16 @@ node bin/solve.js --puzzle 71 --workers 8
 node scripts/generate-puzzles.js
 ```
 
+Browse it from the CLI without starting a search:
+
+```bash
+node bin/solve.js --list-puzzles                    # every puzzle: #, status, reward, address
+node bin/solve.js --list-puzzles --unsolved-only     # or --solved-only
+node bin/solve.js --puzzle-info 71                   # full detail on one: range, reward, private key if solved
+```
+
+The GUI has the same information as a searchable, filterable sidebar.
+
 Sourced from [btcpuzzle.info](https://btcpuzzle.info/puzzle)'s own embedded
 page data, from two different fields on that one page that turned out to
 disagree in practice: address/solved/private-key come from its per-puzzle

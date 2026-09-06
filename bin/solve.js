@@ -12,7 +12,7 @@ const { randomBigIntInRange } = require('../src/random');
 const { buildTargetSet } = require('../src/target');
 const checkpoint = require('../src/checkpoint');
 const { sendDiscordAlert } = require('../src/alert');
-const { getPuzzle } = require('../src/puzzles');
+const { getPuzzle, getAllPuzzles } = require('../src/puzzles');
 const localConfig = require('../src/localConfig');
 const distributed = require('../src/distributed');
 const { listNvidiaGpus } = require('../src/gpuDetect');
@@ -20,9 +20,44 @@ const { listNvidiaGpus } = require('../src/gpuDetect');
 const HELP = `
 BitCrack2 - bounded-range Bitcoin puzzle key search
 
+WHAT THIS IS
+  The "Bitcoin puzzle transaction" is a set of 160 addresses, each funded
+  with real BTC, where address N's private key is known to lie somewhere in
+  the range [2^(N-1), 2^N - 1] - a bounded haystack, unlike a random address
+  where the key could be literally anywhere. This tool searches that bounded
+  range directly instead of brute-forcing the entire keyspace, which is what
+  makes it tractable at all for the lower puzzle numbers.
+  Run --list-puzzles to see every puzzle's address, solved status, and
+  current reward, or --puzzle-info <n> for full detail on one of them.
+
+HOW A SEARCH RUNS
+  - CPU workers walk the range using incremental EC point-addition (add the
+    generator point once per step instead of a full scalar multiplication
+    per key) - see REALITY CHECK below for realistic odds.
+  - GPU workers (optional) drive the real BitCrack tool as a subprocess for
+    far higher throughput - see "GPU support" below.
+  - Solo runs checkpoint locally and resume automatically. Configure
+    Supabase (see "Distributed mode" below) to have multiple machines search
+    the same puzzle together via a shared work queue instead.
+  - Optional Discord webhooks post started/found/daily-progress alerts.
+
+QUICK START
+  node bin/solve.js --list-puzzles --unsolved-only     # see what's open
+  node bin/solve.js --puzzle-info 71                   # full detail on one
+  node bin/solve.js --puzzle 71                        # search it (all CPU cores)
+
 Usage:
   node bin/solve.js --puzzle <n> [options]
   node bin/solve.js --start <hex> --end <hex> --hash160 <hex> [options]
+
+Puzzle reference (exits immediately, no search runs):
+  --list-puzzles                 List every puzzle: #, status, reward, address.
+  --unsolved-only                 With --list-puzzles, show only unsolved ones.
+  --solved-only                   With --list-puzzles, show only solved ones.
+  --puzzle-info <n>               Full detail on one puzzle: address, range,
+                                    status, reward, and its private key if
+                                    solved (these are public once solved -
+                                    this never touches your own found.txt).
 
 Range (pick one):
   --puzzle <n>          Search puzzle #n's range: [2^(n-1), 2^n - 1]
@@ -132,10 +167,13 @@ GPU support (via BitCrack, https://github.com/brichard19/BitCrack):
                                     just as two independently-coordinated pools
                                     rather than one shared one.
 
-This is a CPU brute-force / lottery-odds tool: puzzle ranges above ~50 bits
-are far beyond what any CPU (or realistically, any number of them) can fully
-cover. Check a live tracker (e.g. privatekeys.pw/puzzles/bitcoin-puzzle-tx)
-for current solved/unsolved status before investing serious time.
+REALITY CHECK
+  This is a lottery-odds tool: puzzle ranges above ~50 bits are far beyond
+  what any CPU (or realistically, any number of them) can fully cover even
+  with a GPU's help. --list-puzzles / --puzzle-info reflect this file's own
+  last-refreshed snapshot (see "node scripts/generate-puzzles.js" in the
+  README to refresh it) - not a live guarantee, so double check a puzzle's
+  actual current status before investing serious time into it.
 `;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -229,6 +267,18 @@ function parseArgs(argv) {
       case '--run-id':
         args.runId = next();
         break;
+      case '--list-puzzles':
+        args.listPuzzles = true;
+        break;
+      case '--unsolved-only':
+        args.unsolvedOnly = true;
+        break;
+      case '--solved-only':
+        args.solvedOnly = true;
+        break;
+      case '--puzzle-info':
+        args.puzzleInfo = Number(next());
+        break;
       default:
         throw new Error(`Unknown argument "${arg}". Run with --help for usage.`);
     }
@@ -274,6 +324,17 @@ function formatYears(years) {
   return years < 1000 ? years.toFixed(1) : years.toExponential(2);
 }
 
+// Puzzle ranges reach 2^256 - far past Number precision - so express a huge
+// BigInt count as "digits" + a scientific-notation approximation rather than
+// converting straight to Number (which would just be Infinity or lose
+// precision silently).
+function formatKeyCount(n) {
+  const digits = n.toString();
+  if (digits.length <= 15) return digits;
+  const mantissa = `${digits[0]}.${digits.slice(1, 4)}`;
+  return `~${mantissa}e${digits.length - 1}`;
+}
+
 // If --puzzle was given and no target was explicitly provided, look up that
 // puzzle's known address instead of making the user pass --address too.
 // An explicit --address/--hash160 always wins (the user asked for it).
@@ -303,6 +364,42 @@ async function main() {
     } else {
       for (const gpu of gpus) console.log(`${gpu.id}: ${gpu.name}`);
     }
+    return;
+  }
+
+  if (args.unsolvedOnly && args.solvedOnly) {
+    throw new Error('--unsolved-only and --solved-only are mutually exclusive.');
+  }
+
+  if (args.listPuzzles) {
+    let puzzles = getAllPuzzles();
+    if (args.unsolvedOnly) puzzles = puzzles.filter((p) => !p.solved);
+    if (args.solvedOnly) puzzles = puzzles.filter((p) => p.solved);
+    for (const p of puzzles) {
+      const status = p.solved ? 'SOLVED  ' : 'UNSOLVED';
+      const reward = p.reward ? `${p.reward} BTC`.padEnd(14) : ''.padEnd(14);
+      console.log(`#${String(p.id).padStart(3)}  ${status}  ${reward} ${p.address}`);
+    }
+    const all = getAllPuzzles();
+    console.log(`\n${puzzles.length} shown of ${all.length} total - ${all.filter((p) => !p.solved).length} unsolved, ${all.filter((p) => p.solved).length} solved.`);
+    console.log('Run --puzzle-info <n> for full detail on one puzzle.');
+    return;
+  }
+
+  if (args.puzzleInfo !== undefined) {
+    const p = getPuzzle(args.puzzleInfo);
+    const { start, end } = rangeForPuzzle(p.id);
+    console.log(`Puzzle #${p.id}`);
+    console.log(`  Address:      ${p.address}`);
+    console.log(`  Status:       ${p.solved ? 'Solved' : 'Unsolved'}`);
+    let rewardLine;
+    if (p.reward) rewardLine = `${p.reward} BTC (real on-chain balance)`;
+    else if (p.solved) rewardLine = 'already claimed (0 BTC remaining - the private key is public)';
+    else rewardLine = 'no funds currently detected at this address (per this snapshot)';
+    console.log(`  Reward:       ${rewardLine}`);
+    console.log(`  Range (hex):  0x${start.toString(16)} - 0x${end.toString(16)}`);
+    console.log(`  Range size:   2^${p.id - 1} keys (${formatKeyCount(end - start + 1n)})`);
+    console.log(`  Private key:  ${p.solved ? (p.privateKeyHex ? `0x${p.privateKeyHex} (decimal ${BigInt('0x' + p.privateKeyHex).toString()})` : 'known publicly, but not recorded in data/puzzles.json') : 'not yet known'}`);
     return;
   }
 

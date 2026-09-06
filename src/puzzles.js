@@ -28,4 +28,8 @@ function getPuzzle(n) {
   return puzzle;
 }
 
-module.exports = { getPuzzle };
+function getAllPuzzles() {
+  return Array.from(loadAll().values()).sort((a, b) => a.id - b.id);
+}
+
+module.exports = { getPuzzle, getAllPuzzles };
