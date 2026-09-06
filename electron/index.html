@@ -88,6 +88,48 @@
     text-align: center;
   }
   .filterBtn.active { background: var(--accent-dim); color: var(--accent); border-color: var(--accent); }
+  #modeTabs { display: flex; gap: 6px; margin-bottom: 10px; }
+  .modeTab {
+    flex: 1;
+    text-align: center;
+    padding: 6px 0;
+    border-radius: 6px;
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--muted);
+    background: var(--panel-2);
+    border: 1px solid var(--border);
+    cursor: pointer;
+  }
+  .modeTab.active { background: var(--accent-dim); color: var(--accent); border-color: var(--accent); }
+  #puzzleModeSection { flex: 1; display: flex; flex-direction: column; overflow-y: hidden; min-height: 0; }
+  #customModeSection { flex: 1; display: flex; flex-direction: column; overflow-y: auto; }
+  #customAddresses {
+    flex: 1;
+    min-height: 160px;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-top: none;
+    border-radius: 0;
+    color: var(--text);
+    font-family: Consolas, monospace;
+    font-size: 11.5px;
+    padding: 10px 14px;
+    resize: none;
+  }
+  #customRangeFields { display: flex; gap: 8px; padding: 10px 14px; border-top: 1px solid var(--border); }
+  #customRangeFields .field label { font-size: 10px; }
+  #customRangeFields input {
+    width: 100%;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    color: var(--text);
+    border-radius: 6px;
+    padding: 6px 8px;
+    font-size: 11.5px;
+    font-family: Consolas, monospace;
+  }
+  #customSummary { padding: 0 14px 12px; font-size: 11px; color: var(--muted); }
   #puzzleSummary {
     padding: 8px 14px;
     font-size: 11px;
@@ -96,6 +138,7 @@
   }
   #puzzleList {
     flex: 1;
+    min-height: 0;
     overflow-y: auto;
     padding: 6px;
   }
@@ -232,7 +275,10 @@
     padding: 10px 12px;
   }
   .statTile .label { font-size: 10px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
-  .statTile .value { font-size: 17px; font-weight: 700; margin-top: 3px; font-variant-numeric: tabular-nums; }
+  .statTile .value {
+    font-size: 17px; font-weight: 700; margin-top: 3px; font-variant-numeric: tabular-nums;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
 
   #foundBanner {
     background: linear-gradient(90deg, #1c3a2e, #143024);
@@ -274,15 +320,47 @@
   <div id="sidebar">
     <div id="sidebarHead">
       <h1><span class="dot"></span> BitCrack2</h1>
-      <input type="text" id="puzzleSearch" placeholder="Search puzzle # or address...">
-      <div id="puzzleFilters">
-        <div class="filterBtn active" data-filter="all">All</div>
-        <div class="filterBtn" data-filter="open">Unsolved</div>
-        <div class="filterBtn" data-filter="solved">Solved</div>
+      <div id="modeTabs">
+        <div class="modeTab active" data-mode="puzzle">Puzzles</div>
+        <div class="modeTab" data-mode="custom">Custom List</div>
+      </div>
+      <div id="puzzleModeControls">
+        <input type="text" id="puzzleSearch" placeholder="Search puzzle # or address...">
+        <div id="puzzleFilters">
+          <div class="filterBtn active" data-filter="all">All</div>
+          <div class="filterBtn" data-filter="open">Unsolved</div>
+          <div class="filterBtn" data-filter="solved">Solved</div>
+        </div>
       </div>
     </div>
-    <div id="puzzleSummary">Loading puzzles...</div>
-    <div id="puzzleList"></div>
+    <div id="puzzleModeSection">
+      <div id="puzzleSummary">Loading puzzles...</div>
+      <div id="puzzleList"></div>
+    </div>
+    <div id="customModeSection" hidden>
+      <div style="padding:12px 14px; font-size:11px; color:var(--muted);">
+        Your own target list, checked against a range you choose - not tied to a puzzle. One address per line.
+        GPU search only ever checks the first address; CPU search checks all of them. Need a list to try? Try
+        <a href="https://addresses.loyce.club/" target="_blank" style="color:var(--accent);">addresses.loyce.club</a>
+        for a regularly-updated dump of every funded Bitcoin address, then load the file below.
+      </div>
+      <textarea id="customAddresses" placeholder="1BgGZ9tcN4rm9KBzDn7KprQz87SZ26SAMH&#10;1JTK7s9YVYywfm5XUH7RNhHJH1LshCaRFR&#10;..."></textarea>
+      <div style="padding:10px 14px 0;">
+        <button id="loadAddressFileBtn" style="width:100%; background:var(--panel-2); color:var(--text); border:1px solid var(--border); font-size:11.5px; padding:7px 0;">Load address file...</button>
+        <div id="loadedFileSummary" style="font-size:11px; color:var(--muted); margin-top:6px;" hidden></div>
+      </div>
+      <div id="customRangeFields">
+        <div class="field">
+          <label>Start (hex)</label>
+          <input type="text" id="customStart" placeholder="0x1">
+        </div>
+        <div class="field">
+          <label>End (hex)</label>
+          <input type="text" id="customEnd" placeholder="0xffffffff">
+        </div>
+      </div>
+      <div id="customSummary">0 addresses</div>
+    </div>
   </div>
 
   <div id="main">
@@ -297,7 +375,7 @@
     <div id="content">
       <div id="foundBanner" hidden></div>
 
-      <div class="card">
+      <div class="card" id="puzzleDetailCard">
         <h2>Selected Puzzle</h2>
         <div id="puzzleDetail">
           <div class="big" id="detailNum">#71</div>
@@ -309,6 +387,29 @@
         <div id="solvedNotice" hidden style="margin-top:12px; padding:10px 12px; background:var(--panel-2); border:1px solid var(--border); border-radius:8px; font-size:12px;">
           This puzzle is already solved - starting a search here would just repeat work with a known answer. The private key is:
           <div id="solvedKey" style="font-family:Consolas,monospace; margin-top:6px; color:var(--green); word-break:break-all;"></div>
+        </div>
+      </div>
+
+      <div class="card" id="customDetailCard" hidden>
+        <h2>Custom Search</h2>
+        <div class="formGrid">
+          <div class="stat"><span class="label">Targets</span><span class="value" id="customDetailCount">0 addresses</span></div>
+          <div class="stat"><span class="label">Range (hex)</span><span class="value" id="customDetailRange" style="font-family:Consolas,monospace; font-size:12px;">-</span></div>
+        </div>
+        <div id="customDetailWarning" hidden style="margin-top:12px; padding:10px 12px; background:var(--orange-dim); border:1px solid var(--orange); border-radius:8px; font-size:12px; color:var(--orange);"></div>
+      </div>
+
+      <div class="card">
+        <h2>Contributor Payout</h2>
+        <div class="formGrid">
+          <div class="field">
+            <label>Your BTC address (optional)</label>
+            <input type="text" id="payoutAddress" placeholder="Paste the address you'd like paid if your machine finds a match">
+          </div>
+        </div>
+        <div style="font-size:11px; color:var(--muted); margin-top:8px;">
+          Not verified as belonging to you, and not sensitive - it's just a label attached to this machine so the run's owner
+          knows where to send a reward if you're the one who finds it. Your private key never leaves this machine either way.
         </div>
       </div>
 

@@ -620,6 +620,10 @@ npm-debug.log*
 # electron-builder output (hundreds of MB, machine-specific build artifact)
 dist/
 
+# Standalone Linux CLI executable output (scripts/build-linux.sh) - same
+# reasoning as dist/ above
+dist-linux/
+
 # Search checkpoints (resumable progress files, machine-specific)
 checkpoint.*.json
 

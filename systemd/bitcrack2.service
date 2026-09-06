@@ -1,0 +1,28 @@
+[Unit]
+Description=BitCrack2 - Bitcoin puzzle key search daemon
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=bitcrack2
+Group=bitcrack2
+WorkingDirectory=/var/lib/bitcrack2
+EnvironmentFile=/etc/bitcrack2/bitcrack2.env
+# Unquoted on purpose - systemd word-splits an unquoted environment
+# variable reference here, so BITCRACK2_ARGS="--puzzle 71 --workers 8"
+# correctly becomes two separate argv entries, not one literal string.
+ExecStart=/opt/bitcrack2/bitcrack2 $BITCRACK2_ARGS
+Restart=on-failure
+RestartSec=15
+# Needs to be long enough for a graceful shutdown (checkpoint save, Discord
+# alert flush - see bin/solve.js's gracefulShutdown) to actually finish
+# before systemd gives up and sends SIGKILL.
+TimeoutStopSec=30
+
+# No secrets in this unit or its EnvironmentFile - Supabase credentials and
+# Discord webhooks are baked into the binary itself at build time (see
+# scripts/bake-config.js), not read from the environment at runtime.
+
+[Install]
+WantedBy=multi-user.target

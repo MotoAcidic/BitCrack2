@@ -5,11 +5,12 @@ const os = require('os');
 const path = require('path');
 const fs = require('fs');
 const { Worker } = require('worker_threads');
+const bs58check = require('bs58check');
 
 const { rangeForPuzzle, parseHexBigInt, rotatedSegments } = require('../src/range');
 const { splitSegments } = require('../src/segments');
 const { randomBigIntInRange } = require('../src/random');
-const { buildTargetSet } = require('../src/target');
+const { buildTargetSet, parseAddressFile } = require('../src/target');
 const checkpoint = require('../src/checkpoint');
 const { sendDiscordAlert } = require('../src/alert');
 const { getPuzzle, getAllPuzzles } = require('../src/puzzles');
@@ -67,9 +68,24 @@ Range (pick one):
   --end <hex>           Range end, hex (with --start)
 
 Target (required with --start/--end; optional with --puzzle, which fills
-this in automatically unless you override it):
-  --address <addr>      P2PKH address to match (repeatable)
+this in automatically unless you override it). Supports P2PKH ("1...") and
+native SegWit/bech32 ("bc1q...") addresses - not P2SH ("3...", its hash160
+is of a script, not a pubkey, so it's never reachable this way) or taproot
+("bc1p...", no single-pubkey hash160 at all):
+  --address <addr>      Address to match (repeatable) - for a short,
+                          deliberately-typed list. An unsupported address
+                          type throws immediately, since a typo here should
+                          be obvious right away, not silently ignored.
   --hash160 <hex>       Raw hash160 to match, 40 hex chars (repeatable)
+  --address-file <path> A bulk address list, one per line (or "address,
+                          balance" - only the first token per line is used).
+                          Lenient, unlike --address: unsupported/blank lines
+                          are just skipped and counted, since most lines in
+                          a large third-party list (e.g. a funded-addresses
+                          dump like addresses.loyce.club) will legitimately
+                          be a type this tool can't search for. Not usable
+                          with --gpu-device (BitCrack takes one target address
+                          at a time - copy the one you want into --address).
 
 Options:
   --mode <sequential|random>   Search strategy (default: sequential)
@@ -133,6 +149,25 @@ Distributed mode (multiple machines on the same puzzle):
                                     (crash recovery) (default: 600)
   --worker-id <name>               Identifies this machine in claimed_by/
                                     solved_by (default: <hostname>-<pid>)
+  --payout-address <address>       Your own BTC address, recorded against this
+                                    --worker-id so the run owner knows where to
+                                    send a reward if your machine is the one
+                                    that finds a match. Optional, just a label
+                                    (not verified as belonging to you) - not
+                                    sensitive, so it's fine that this reaches
+                                    Supabase and (if found) the solved-webhook
+                                    alert. This is separate from and never
+                                    touches the actual private key, which stays
+                                    local in found.txt no matter what.
+                                    Every distributed worker checks in with
+                                    Supabase's "contributors" table on startup
+                                    regardless of whether this flag is set - it's
+                                    what lets the run owner see who's working on
+                                    what (query it directly in the Supabase SQL
+                                    editor - see sql/schema.sql's comments next
+                                    to check_in_contributor for the query).
+                                    --payout-address just also fills in where to
+                                    pay, when you choose to give it.
 
 GPU support (via BitCrack, https://github.com/brichard19/BitCrack):
   BitCrack itself isn't bundled - build it yourself (Visual Studio + the
@@ -279,12 +314,21 @@ function parseArgs(argv) {
       case '--puzzle-info':
         args.puzzleInfo = Number(next());
         break;
+      case '--payout-address':
+        args.payoutAddress = next();
+        break;
+      case '--address-file':
+        args.addressFile = next();
+        break;
       default:
         throw new Error(`Unknown argument "${arg}". Run with --help for usage.`);
     }
   }
   if (args.mode !== 'sequential' && args.mode !== 'random') {
     throw new Error(`--mode must be "sequential" or "random", got "${args.mode}"`);
+  }
+  if (args.payoutAddress !== undefined && !looksLikeBitcoinAddress(args.payoutAddress)) {
+    throw new Error(`--payout-address "${args.payoutAddress}" doesn't look like a valid Bitcoin address.`);
   }
   return args;
 }
@@ -333,6 +377,21 @@ function formatKeyCount(n) {
   if (digits.length <= 15) return digits;
   const mantissa = `${digits[0]}.${digits.slice(1, 4)}`;
   return `~${mantissa}e${digits.length - 1}`;
+}
+
+// Loose format check only (not a full checksum/network validation for every
+// address type) - just enough to catch an obvious typo/paste error before
+// it gets recorded as "pay the reward here". Accepts P2PKH/P2SH (base58check,
+// version 0x00 or 0x05) and the general shape of a bech32/bech32m address
+// (bc1...) without verifying its checksum.
+function looksLikeBitcoinAddress(address) {
+  if (/^bc1[a-z0-9]{25,90}$/i.test(address)) return true;
+  try {
+    const version = bs58check.decode(address)[0];
+    return version === 0x00 || version === 0x05;
+  } catch (_) {
+    return false;
+  }
 }
 
 // If --puzzle was given and no target was explicitly provided, look up that
@@ -406,6 +465,20 @@ async function main() {
   const { start, end, label } = resolveRangeAndLabel(args);
   autofillPuzzleTarget(args);
   const targetSet = buildTargetSet({ addresses: args.addresses, hash160s: args.hash160s });
+  if (args.addressFile) {
+    if (!fs.existsSync(args.addressFile)) {
+      throw new Error(`--address-file "${args.addressFile}" doesn't exist.`);
+    }
+    const fromFile = parseAddressFile(args.addressFile);
+    for (const h of fromFile.hash160s) targetSet.add(h);
+    console.log(
+      `Loaded ${fromFile.hash160s.size} target${fromFile.hash160s.size === 1 ? '' : 's'} from ${args.addressFile}` +
+      (fromFile.skipped > 0 ? ` (${fromFile.skipped} line(s) skipped - blank, or an unsupported address type like P2SH/taproot)` : '')
+    );
+  }
+  if (targetSet.size === 0) {
+    throw new Error('No target address, hash160, or --address-file provided.');
+  }
   const targetHash160s = Array.from(targetSet);
 
   const supabaseConfig = localConfig.resolveSupabase();
@@ -433,6 +506,12 @@ async function main() {
     if (args.addresses.length === 0) {
       throw new Error('--gpu-device requires a plain --address target (or --puzzle, which fills one in) - BitCrack searches real addresses, not raw --hash160 values.');
     }
+    if (args.addresses.length > 1) {
+      throw new Error('--gpu-device only supports one --address at a time - BitCrack takes a single target per run. Drop the extras, or search them via CPU instead (no --gpu-device).');
+    }
+    if (args.addressFile) {
+      throw new Error('--gpu-device doesn\'t support --address-file - bulk lists are CPU-only for now. Copy the one address you want into --address instead.');
+    }
     bitcrackPath = args.bitcrackPath || localConfig.resolveBitcrackPath();
     if (!bitcrackPath) {
       throw new Error('--gpu-device given but no BitCrack path set - pass --bitcrack-path, set it in config/local.json, set BITCRACK_PATH, or drop a build into vendor/bitcrack/ before packaging the GUI.');
@@ -459,6 +538,19 @@ async function main() {
     const workerCount = args.workers !== undefined ? args.workers : os.cpus().length;
     workerRanges = Array.from({ length: workerCount }, () => ({ distributed: true }));
     console.log(`Joined distributed run "${label}" (creating it if it didn't already exist).`);
+
+    // Always check in - even without a payout address, this is what lets
+    // the run owner see every worker_id that's ever actually worked on a
+    // run (not just ones who happened to also provide an address).
+    try {
+      await distributed.checkInContributor(distributedConfig, workerIdBase, label, args.payoutAddress);
+      console.log(
+        `Checked in as worker "${workerIdBase}" on "${label}"` +
+        (args.payoutAddress ? ` (payout address on file: ${args.payoutAddress})` : '')
+      );
+    } catch (err) {
+      console.error(`Failed to check in with Supabase: ${err.message}`);
+    }
   } else {
     if (args.fresh && args.reshard) {
       throw new Error('--fresh and --reshard are contradictory (--fresh discards the checkpoint --reshard would redistribute)');
@@ -726,6 +818,7 @@ async function main() {
       `public key (uncompressed): ${msg.publicKeyUncompressedHex}`,
       `address (compressed):   ${msg.addressCompressed}`,
       `address (uncompressed): ${msg.addressUncompressed}`,
+      ...(args.payoutAddress ? [`payout address on file: ${args.payoutAddress}`] : []),
       '##############################################',
       ''
     ].join('\n');
@@ -758,6 +851,7 @@ async function main() {
       `Address: ${msg.addressCompressed} / ${msg.addressUncompressed}\n` +
       `Public key (compressed): ${msg.publicKeyCompressedHex}\n` +
       `Public key (uncompressed): ${msg.publicKeyUncompressedHex}\n` +
+      (args.payoutAddress ? `Pay out to: ${args.payoutAddress}\n` : '') +
       `Private key details are in \`found.txt\` on that machine - go get them now.`
     );
   }
@@ -897,6 +991,13 @@ async function main() {
   }
 
   process.on('SIGINT', gracefulShutdown);
+  // SIGTERM is what systemd (and most other process managers - Docker,
+  // pm2, etc.) actually sends on stop/restart, not SIGINT - without this,
+  // a `systemctl stop`/restart would get no response until SIGKILL, losing
+  // the chance to save a clean local checkpoint (matters most outside
+  // distributed mode, where the local checkpoint is the only record of
+  // progress rather than Supabase).
+  process.on('SIGTERM', gracefulShutdown);
 
   // A GUI parent process can't reliably send a real SIGINT to a child on
   // Windows, so it can ask for the same clean shutdown by writing "STOP" to

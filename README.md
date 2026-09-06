@@ -51,8 +51,9 @@ Range (pick one):
 
 Target (required with `--start`/`--end`; optional with `--puzzle`, since that fills it in automatically):
 
-- `--address <addr>` - P2PKH address to match (repeatable). Overrides the auto-filled address if used together with `--puzzle`.
+- `--address <addr>` - P2PKH ("1...") or native SegWit/bech32 ("bc1q...") address to match (repeatable). Overrides the auto-filled address if used together with `--puzzle`. Not P2SH ("3...") or taproot ("bc1p...") - see `--address-file` below for why.
 - `--hash160 <hex>` - raw hash160 to match, 40 hex chars (repeatable)
+- `--address-file <path>` - a bulk address list, one per line (or `address,balance` - only the first token per line is used), for checking your own custom target list instead of/alongside a puzzle - e.g. a funded-addresses dump from [addresses.loyce.club](https://addresses.loyce.club/). Unlike `--address`, this is lenient: blank lines and unsupported address types are just skipped and counted rather than failing the whole load, since most lines in a large third-party list will legitimately be a type this tool can't search for (P2SH's hash160 is of a script, not a pubkey, so it's unreachable by this tool's pubkey-based search regardless of key; taproot has no single-pubkey hash160 at all). Not usable with `--gpu-device` (BitCrack takes one target address at a time - copy the one you want into `--address` instead). The GUI's "Custom List" mode has a file picker for this that never loads the file's content into the app itself, just its path - safe for very large lists.
 
 Options:
 
@@ -170,6 +171,13 @@ each worker already samples independently). Extra flags:
 - `--lease-seconds <n>` - seconds before an unfinished zone's claim expires and becomes reclaimable (default `600`)
 - `--worker-id <name>` - identifies this machine in the database (default `<hostname>-<pid>`)
 - `--run-id <name>` - join/create a run under this name instead of the default (`puzzle<N>` or `range_<start>_<end>`). A run's `--chunk-size` is fixed forever at whatever it was when the run was first created, so a GPU worker joining the same run as existing CPU workers is stuck with a CPU-sized chunk - each GPU zone finishes in milliseconds, so nearly all its time goes to claim/spawn overhead instead of scanning, and BitCrack's own progress line may never print even once before the zone ends (this looks exactly like the GPU doing nothing, even though it's genuinely working - verified against real hardware). Give GPU workers their own `--run-id` (e.g. `puzzle71-gpu`) with a much larger `--chunk-size` (`2000000000`+) so zones actually run long enough to matter. Both runs still cover the same puzzle/range - they just don't share zone claims with each other, the same way two independent outside pools wouldn't. The GUI does this automatically for you whenever a GPU is selected.
+- `--payout-address <address>` - your own BTC address, so the run owner knows where to send a reward if your machine finds the match. Optional and unverified (just a label) - not sensitive, so it reaches Supabase and (if found) the solved-webhook alert same as everything else here. Never touches the actual private key, which always stays local in `found.txt`.
+
+**Who's working on what:** every distributed worker (CPU or GPU) checks in with a `contributors` table on startup, regardless of whether `--payout-address` was given - that's what makes a worker_id you don't recognize (e.g. in `solved_by`) something you can actually look up instead of a dead end. As the owner, query it directly in the Supabase SQL editor (needs your secret/service_role key - see the comments next to `check_in_contributor` in [sql/schema.sql](sql/schema.sql)):
+
+```sql
+select worker_id, current_run_id, payout_address, last_seen_at from contributors order by last_seen_at desc;
+```
 
 ## GPU support (via BitCrack)
 
@@ -232,6 +240,61 @@ Recipients running the exe never see or can extract your secret key, your
 webhook URLs, or the private key of anything they help find - it's written
 only to their own local `found.txt`, and the Discord "MATCH FOUND" alert
 deliberately omits it (see [Alerts](#alerts-discord)).
+
+## Standalone Linux CLI build (and running it as a daemon)
+
+The GUI is Windows-only by design (see the exe distribution section above),
+but the CLI has its own zero-prerequisite build for Linux - a single
+executable with no Node.js needed at runtime, same idea as the Windows exe:
+
+```bash
+./scripts/build-linux.sh
+```
+
+Run this **on Linux itself** (a real machine, or WSL2 on Windows) - not
+cross-built from Windows, since the native secp256k1 addon is
+platform-specific and needs `node_modules` actually installed on this OS to
+pick up the right prebuild. It re-runs `scripts/bake-config.js` first (same
+as the GUI build), so your Supabase/Discord config from `config/local.json`
+ends up baked into the binary the same way - a recipient needs nothing
+configured. Verified end-to-end on Ubuntu 24.04 (WSL2): a real search finds
+a known key correctly through the packaged binary, `SIGTERM` triggers the
+same clean checkpoint-save/exit as Ctrl+C (see below - matters for systemd),
+and `--list-gpus` detects a real NVIDIA GPU passed through from Windows.
+
+Result: `dist-linux/bitcrack2` - copy it anywhere and run it:
+
+```bash
+./dist-linux/bitcrack2 --list-puzzles --unsolved-only
+./dist-linux/bitcrack2 --puzzle 71
+```
+
+**To run it unattended as a background service** instead of a one-off
+command - auto-starts on boot, auto-restarts on crash, logs through
+`journalctl` - install it as a systemd daemon:
+
+```bash
+sudo systemd/install.sh ./dist-linux/bitcrack2
+```
+
+This creates its own unprivileged system user (`bitcrack2`, no login, no
+home directory), installs the binary to `/opt/bitcrack2/`, and writes
+`/etc/bitcrack2/bitcrack2.env` for you to edit (which puzzle, how many
+workers - see the comments in that file, copied from
+[systemd/bitcrack2.env.example](systemd/bitcrack2.env.example)). Then:
+
+```bash
+sudo systemctl start bitcrack2
+journalctl -u bitcrack2 -f
+```
+
+`found.txt`/checkpoints live in `/var/lib/bitcrack2`, owned by that
+dedicated user. `sudo systemd/uninstall.sh` removes the service (add
+`--purge` to also delete your data/config). The unit file
+([systemd/bitcrack2.service](systemd/bitcrack2.service)) explicitly handles
+`SIGTERM` the same as `SIGINT`/Ctrl+C - `systemctl stop`/restart triggers
+the same graceful checkpoint save as an interactive Ctrl+C would, not an
+abrupt kill.
 
 ## Example
 

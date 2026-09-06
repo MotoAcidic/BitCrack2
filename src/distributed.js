@@ -113,4 +113,13 @@ async function getProgress(config, runId) {
   };
 }
 
-module.exports = { ensureRun, getRun, claimNextChunk, completeChunk, markSolved, getProgress };
+// Registers/updates this worker's presence - which run it's working on and
+// (optionally) which BTC address it'd like paid out if it's the one that
+// finds a match. Called once at startup by every distributed worker so
+// "who's working on what" reflects every contributor, not just ones who
+// happened to also provide a payout address.
+function checkInContributor(config, workerId, runId, payoutAddress) {
+  return rpc(config, 'check_in_contributor', { p_worker_id: workerId, p_run_id: runId, p_payout_address: payoutAddress || null });
+}
+
+module.exports = { ensureRun, getRun, claimNextChunk, completeChunk, markSolved, getProgress, checkInContributor };

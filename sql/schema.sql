@@ -292,6 +292,61 @@ as $$
   from claims where run_id = p_run_id;
 $$;
 
+-- Tracks who's working on what, and (optionally) which BTC address to pay
+-- if their machine is the one that finds a match - so neither "who do I
+-- owe" nor "who does this worker_id even belong to" is a mystery when
+-- `puzzle_runs.solved_by` (or just curiosity about who's helping) shows a
+-- worker_id you don't otherwise recognize. Deliberately just a label
+-- attached to a worker_id, not a verified identity - anyone could claim any
+-- worker_id, same trust level as everything else here (this coordinates
+-- good-faith contributors, it isn't an auth system). One row per worker_id,
+-- kept current rather than appended - reflects "where's this worker right
+-- now / where do I send money right now", not a full history of either.
+create table if not exists contributors (
+  worker_id text primary key,
+  payout_address text,
+  current_run_id text,
+  last_seen_at timestamptz not null default now(),
+  created_at timestamptz not null default now()
+);
+
+alter table contributors enable row level security;
+
+-- Called once at startup by every distributed worker (CPU or GPU),
+-- regardless of whether a payout address was given - so "who's working on
+-- what" reflects every contributor who's ever run against any puzzle, not
+-- only ones who happened to also register a payout address.
+-- p_payout_address is optional (default null), and a null here does NOT
+-- erase an already-registered address - coalesce keeps whatever's already
+-- on file if this particular check-in didn't provide a new one.
+create or replace function check_in_contributor(p_worker_id text, p_run_id text, p_payout_address text default null)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  insert into contributors (worker_id, payout_address, current_run_id, last_seen_at)
+  values (p_worker_id, p_payout_address, p_run_id, now())
+  on conflict (worker_id) do update
+    set current_run_id = excluded.current_run_id,
+        last_seen_at = now(),
+        payout_address = coalesce(excluded.payout_address, contributors.payout_address);
+end;
+$$;
+
+-- For the owner to see who's working on what, or look up who to pay once a
+-- run is solved - run these in the Supabase SQL editor (needs the secret/
+-- service_role key's table access, which bypasses RLS - not exposed as a
+-- publishable-key RPC, since there's no reason a distributed build needs to
+-- read other contributors' info):
+--   select worker_id, current_run_id, payout_address, last_seen_at
+--   from contributors order by last_seen_at desc;
+--
+--   select r.id, r.solved_by, c.payout_address
+--   from puzzle_runs r left join contributors c on c.worker_id = r.solved_by
+--   where r.id = 'puzzle71';
+
 -- Explicit grants rather than relying on default PUBLIC-executable
 -- behavior - anon is the role Supabase's publishable key maps to.
 grant execute on function ensure_run(text, text, text, text, text[]) to anon, authenticated;
@@ -300,3 +355,4 @@ grant execute on function claim_next_chunk(text, text, int) to anon, authenticat
 grant execute on function complete_chunk(bigint, text) to anon, authenticated;
 grant execute on function mark_solved(text, text) to anon, authenticated;
 grant execute on function run_progress(text) to anon, authenticated;
+grant execute on function check_in_contributor(text, text, text) to anon, authenticated;

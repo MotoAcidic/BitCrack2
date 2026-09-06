@@ -16,7 +16,8 @@
     "solve": "node bin/solve.js",
     "gui": "electron .",
     "prebuild:bake": "node scripts/bake-config.js",
-    "gui:build": "npm run prebuild:bake && electron-builder --win portable"
+    "gui:build": "npm run prebuild:bake && electron-builder --win portable",
+    "cli:build:linux": "npm run prebuild:bake && pkg -t node22-linux-x64 bin/solve.js -o dist-linux/bitcrack2"
   },
   "main": "electron/main.js",
   "dependencies": {
@@ -24,8 +25,17 @@
     "secp256k1": "^5.0.2"
   },
   "devDependencies": {
+    "@yao-pkg/pkg": "^6.22.0",
     "electron": "^31.7.7",
     "electron-builder": "^24.13.3"
+  },
+  "pkg": {
+    "scripts": ["src/**/*.js", "bin/**/*.js"],
+    "assets": [
+      "node_modules/secp256k1/prebuilds/**/*",
+      "data/**/*",
+      "electron/baked-config.json"
+    ]
   },
   "build": {
     "appId": "com.motoacidic.bitcrack2",

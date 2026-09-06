@@ -13,6 +13,7 @@ const keys = require('../src/keys');
 const { rangeForPuzzle, splitRange, rotatedSegments } = require('../src/range');
 const { splitSegments, totalLength } = require('../src/segments');
 const { buildTargetSet } = require('../src/target');
+const { segwitV0P2WPKHToHash160 } = require('../src/bech32');
 const { getPuzzle } = require('../src/puzzles');
 const checkpoint = require('../src/checkpoint');
 
@@ -174,6 +175,22 @@ test('checkpoint.load migrates a legacy (pre-rotation) checkpoint transparently'
   } finally {
     fs.unlinkSync(tmpPath);
   }
+});
+
+test('segwitV0P2WPKHToHash160 matches BIP173\'s official test vector', () => {
+  // https://github.com/bitcoin/bips/blob/master/bip-0173.mediawiki - "Test vectors" section.
+  const hash160 = segwitV0P2WPKHToHash160('BC1QW508D6QEJXTDG4Y5R3ZARVARY0C5XW7KV8F3T4');
+  assert.strictEqual(hash160.length, 20);
+  assert.strictEqual(hash160.toString('hex'), '751e76e8199196d454941c45d1b3a323f1433bd6');
+});
+
+test('segwitV0P2WPKHToHash160 rejects a corrupted checksum', () => {
+  const corrupted = 'BC1QW508D6QEJXTDG4Y5R3ZARVARY0C5XW7KV8F3U'; // last char changed
+  assert.strictEqual(segwitV0P2WPKHToHash160(corrupted), null);
+});
+
+test('segwitV0P2WPKHToHash160 rejects a testnet address (wrong hrp)', () => {
+  assert.strictEqual(segwitV0P2WPKHToHash160('tb1qw508d6qejxtdg4y5r3zarvary0c5xw7kxpjzsx'), null);
 });
 
 if (process.exitCode) {

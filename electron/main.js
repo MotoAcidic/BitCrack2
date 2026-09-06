@@ -1,6 +1,6 @@
 'use strict';
 
-const { app, BrowserWindow, ipcMain } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog } = require('electron');
 const os = require('os');
 const path = require('path');
 const fs = require('fs');
@@ -11,6 +11,7 @@ const srcDir = app.isPackaged
   : path.join(__dirname, '..', 'src');
 const { listNvidiaGpus } = require(path.join(srcDir, 'gpuDetect.js'));
 const { findBundledBitcrack } = require(path.join(srcDir, 'bitcrackBundle.js'));
+const { parseAddressFile } = require(path.join(srcDir, 'target.js'));
 
 // Packaged apps often can't write to their own install directory (e.g.
 // Program Files), so checkpoints/found.txt live in a location Electron
@@ -57,6 +58,23 @@ ipcMain.handle('get-gpus', () => listNvidiaGpus());
 ipcMain.handle('get-bitcrack-path', () => findBundledBitcrack());
 ipcMain.handle('get-puzzles', () => JSON.parse(fs.readFileSync(puzzlesJsonPath, 'utf8')));
 
+// Passes just the picked file's path back to solve.js as --address-file -
+// the renderer never reads or holds the (possibly huge) file content
+// itself, so a multi-million-line list doesn't have to touch the DOM/IPC
+// message size at all. The parse here is only to show a quick preview
+// count before the user commits to starting a search.
+ipcMain.handle('pick-address-file', async () => {
+  const result = await dialog.showOpenDialog(win, {
+    title: 'Load address list',
+    filters: [{ name: 'Text files', extensions: ['txt', 'csv'] }, { name: 'All files', extensions: ['*'] }],
+    properties: ['openFile']
+  });
+  if (result.canceled || result.filePaths.length === 0) return null;
+  const filePath = result.filePaths[0];
+  const parsed = parseAddressFile(filePath);
+  return { filePath, count: parsed.hash160s.size, skipped: parsed.skipped };
+});
+
 ipcMain.handle('start-search', (event, options) => {
   if (child) throw new Error('A search is already running');
 
@@ -64,12 +82,17 @@ ipcMain.handle('start-search', (event, options) => {
   if (options.puzzle) {
     args.push('--puzzle', String(options.puzzle));
   } else {
-    args.push('--start', options.start, '--end', options.end, '--address', options.address);
+    args.push('--start', options.start, '--end', options.end);
+    for (const address of options.addresses || []) {
+      args.push('--address', address);
+    }
+    if (options.addressFilePath) args.push('--address-file', options.addressFilePath);
   }
   // Explicit undefined-check, not truthiness - 0 is a deliberate "no CPU
   // workers" for a GPU-only run and must not fall back to solve.js's
   // own all-cores default.
   if (options.workers !== undefined) args.push('--workers', String(options.workers));
+  if (options.payoutAddress) args.push('--payout-address', options.payoutAddress);
   // No --mode flag at all - "random" mode has nothing to coordinate through
   // a shared run (each worker would just sample independently), so it isn't
   // supported once Supabase is configured, which this GUI always has baked
