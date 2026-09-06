@@ -632,3 +632,9 @@ config/local.json
 # - holds a real webhook URL once built, never commit it. baked-config.example.json
 # (no real secrets) is still tracked.
 electron/baked-config.json
+
+# Owner's own compiled BitCrack build, bundled into the packaged .exe at
+# build time (see vendor/bitcrack/README.md) - large platform-specific
+# binaries, never committed. The README itself stays tracked.
+vendor/bitcrack/*
+!vendor/bitcrack/README.md

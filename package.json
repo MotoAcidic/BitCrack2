@@ -45,6 +45,13 @@
       "package.json",
       "!config/local.json"
     ],
+    "extraResources": [
+      {
+        "from": "vendor/bitcrack",
+        "to": "bitcrack",
+        "filter": ["**/*", "!README.md"]
+      }
+    ],
     "win": {
       "target": "portable"
     }

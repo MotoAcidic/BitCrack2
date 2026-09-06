@@ -4,10 +4,11 @@ const { parentPort, workerData } = require('worker_threads');
 const keys = require('./keys');
 const { randomBigIntInRange } = require('./random');
 const distributed = require('./distributed');
+const gpuWorker = require('./gpuWorker');
 
 const PROGRESS_BATCH = 4096;
 
-const { workerId, mode, targetHash160s, reportIntervalMs, isDistributed } = workerData;
+const { workerId, mode, targetHash160s, reportIntervalMs, isDistributed, isGpu } = workerData;
 const targetSet = new Set(targetHash160s);
 
 // Real, contiguous BigInt sub-ranges to process in order (usually 1; more
@@ -202,8 +203,40 @@ async function runDistributed() {
   }
 }
 
+// Delegates the actual search to a BitCrack subprocess instead of scanning
+// in JS - see gpuWorker.js for the subprocess/output-parsing details. Uses
+// the exact same claim/complete/found reporting shape as runDistributed()
+// above so main.js doesn't need to know or care whether a given worker is
+// CPU or GPU.
+async function runGpu() {
+  const config = { url: workerData.supabaseUrl, key: workerData.supabaseKey };
+  const { runId, workerIdString, leaseSeconds, bitcrackPath, gpuDeviceId, targetAddress, workDir } = workerData;
+
+  const outcome = await gpuWorker.runGpuDistributed({
+    bitcrackPath,
+    deviceId: gpuDeviceId,
+    runId,
+    workerIdString,
+    leaseSeconds,
+    targetAddress,
+    supabaseConfig: config,
+    workDir,
+    reportProgress: (keysChecked) => reportProgress(0n, Number(keysChecked)),
+    reportFound: (privKeyBigInt) => reportFound(privKeyBigInt),
+    isStopRequested: () => stopRequested
+  });
+
+  if (outcome === 'exhausted') {
+    parentPort.postMessage({ type: 'exhausted', workerId });
+  } else if (outcome === 'error') {
+    parentPort.postMessage({ type: 'distributed-error', workerId, message: `GPU device ${gpuDeviceId} stopped due to an error - see local logs` });
+  }
+}
+
 (async () => {
-  if (isDistributed) {
+  if (isGpu) {
+    await runGpu();
+  } else if (isDistributed) {
     await runDistributed();
   } else if (mode === 'random') {
     await runRandom();

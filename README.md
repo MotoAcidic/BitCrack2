@@ -166,9 +166,72 @@ and `--checkpoint` don't apply and error if combined with distributed mode.
 Only `--mode sequential` is supported (random mode has nothing to coordinate -
 each worker already samples independently). Extra flags:
 
-- `--chunk-size <n>` - keys per zone, decimal (default `5000000`, sized for CPU throughput - use a much larger value once GPU workers exist, since a GPU would tear through 5M keys in a fraction of a second)
+- `--chunk-size <n>` - keys per zone, decimal (default `5000000`, sized for CPU throughput)
 - `--lease-seconds <n>` - seconds before an unfinished zone's claim expires and becomes reclaimable (default `600`)
 - `--worker-id <name>` - identifies this machine in the database (default `<hostname>-<pid>`)
+- `--run-id <name>` - join/create a run under this name instead of the default (`puzzle<N>` or `range_<start>_<end>`). A run's `--chunk-size` is fixed forever at whatever it was when the run was first created, so a GPU worker joining the same run as existing CPU workers is stuck with a CPU-sized chunk - each GPU zone finishes in milliseconds, so nearly all its time goes to claim/spawn overhead instead of scanning, and BitCrack's own progress line may never print even once before the zone ends (this looks exactly like the GPU doing nothing, even though it's genuinely working - verified against real hardware). Give GPU workers their own `--run-id` (e.g. `puzzle71-gpu`) with a much larger `--chunk-size` (`2000000000`+) so zones actually run long enough to matter. Both runs still cover the same puzzle/range - they just don't share zone claims with each other, the same way two independent outside pools wouldn't. The GUI does this automatically for you whenever a GPU is selected.
+
+## GPU support (via BitCrack)
+
+CPU search alone is a lottery-odds tool (see [Reality check](#reality-check)
+above); a GPU is dramatically faster. GPU workers wrap the real
+[BitCrack](https://github.com/brichard19/BitCrack) CUDA/OpenCL tool as a
+subprocess and only run in distributed mode (they claim zones from a shared
+Supabase run, same as CPU workers):
+
+```bash
+node bin/solve.js --puzzle 71 --gpu-device 0 --bitcrack-path "C:\path\to\cuBitCrack.exe"
+node bin/solve.js --list-gpus   # list detected NVIDIA GPUs (needs only the driver)
+```
+
+- `--gpu-device <id>` - repeatable, one worker per device
+- `--bitcrack-path <path>` - falls back to `config/local.json`'s `bitcrackPath`, `BITCRACK_PATH`, or a bundled build (see below)
+- `--workers 0` if you want GPU-only, no CPU threads
+
+**You have to build BitCrack yourself** - it's a separate GPL project with
+its own Visual Studio + CUDA Toolkit build step, and isn't redistributed as
+source here. Once built, point `--bitcrack-path` at the resulting
+`cuBitCrack.exe`.
+
+## Distributing a zero-prerequisite .exe to other people
+
+The whole point of the GUI build (see below) is that someone you hand the
+`.exe` to needs **nothing pre-installed** - no Node.js, no Supabase account,
+no Discord setup, and (for GPU mode) no CUDA Toolkit or manual configuration.
+Everything machine-specific is either baked into the build or auto-detected
+at runtime:
+
+| What | How it reaches the recipient |
+| --- | --- |
+| Node runtime | Electron's own bundled binary - never installed separately |
+| Native crypto bindings | Unpacked from the asar archive at build time |
+| Supabase project (distributed coordination) | Baked in via `scripts/bake-config.js`, using the **publishable** key only (see [Configuration](#configuration)) |
+| Discord webhooks | Baked in the same way |
+| CPU core count | Recipient picks it in the GUI (defaults to cores-1) |
+| GPU + BitCrack | Auto-detected (see below) - only needs an NVIDIA GPU + driver |
+
+To make GPU mode work with **zero setup on the recipient's end**, drop your
+own BitCrack build into `vendor/bitcrack/` (see
+[vendor/bitcrack/README.md](vendor/bitcrack/README.md)) before running
+`npm run gui:build` - the binary (and any DLLs it needs, e.g. a dynamically
+linked `cudart64_*.dll`) gets bundled straight into the packaged app's
+resources. The GUI then auto-fills the BitCrack path and just shows a GPU
+checkbox; nobody has to build or locate anything. If `vendor/bitcrack/` is
+empty, the app still works fine - it just falls back to CPU-only, and the
+GPU picker only appears for someone who points `--bitcrack-path` at their
+own build.
+
+**Before you hand out a build, double check:**
+
+1. `config/local.json` has your **publishable** Supabase key (`sb_publishable_...`), never the secret/service_role one - the secret key must never leave your own machine (see [Distributed mode](#distributed-mode-multiple-machines-on-the-same-puzzle)).
+2. `sql/schema.sql` has been run once against your Supabase project, with RLS enabled and no policies (deny-all for everyone but the `SECURITY DEFINER` functions) - this is what makes the publishable key safe to bake into something you give to strangers.
+3. Run `npm run gui:build` fresh (it re-runs `scripts/bake-config.js` first) so the baked config reflects your current `config/local.json`.
+4. Actually launch the built `.exe` once yourself before distributing it - confirm the GPU picker (if you bundled BitCrack) and a short CPU run both work.
+
+Recipients running the exe never see or can extract your secret key, your
+webhook URLs, or the private key of anything they help find - it's written
+only to their own local `found.txt`, and the Discord "MATCH FOUND" alert
+deliberately omits it (see [Alerts](#alerts-discord)).
 
 ## Example
 

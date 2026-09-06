@@ -15,6 +15,7 @@ const { sendDiscordAlert } = require('../src/alert');
 const { getPuzzle } = require('../src/puzzles');
 const localConfig = require('../src/localConfig');
 const distributed = require('../src/distributed');
+const { listNvidiaGpus } = require('../src/gpuDetect');
 
 const HELP = `
 BitCrack2 - bounded-range Bitcoin puzzle key search
@@ -87,13 +88,49 @@ Distributed mode (multiple machines on the same puzzle):
   decorrelates from any other pool/tool also scanning this puzzle by default
   from the low end.
   --chunk-size <n>                Keys per claimed zone, decimal (default: 5000000,
-                                    sized for CPU throughput - use a much larger
-                                    value once GPU workers exist)
+                                    sized for CPU throughput). A fast GPU tears
+                                    through that in a fraction of a second - use
+                                    something far larger (e.g. 500000000000+) when
+                                    starting a run meant for GPU workers, since
+                                    chunk size is fixed per-run at creation time.
   --lease-seconds <n>              Seconds before an unfinished zone's claim
                                     expires and becomes reclaimable by anyone
                                     (crash recovery) (default: 600)
   --worker-id <name>               Identifies this machine in claimed_by/
                                     solved_by (default: <hostname>-<pid>)
+
+GPU support (via BitCrack, https://github.com/brichard19/BitCrack):
+  BitCrack itself isn't bundled - build it yourself (Visual Studio + the
+  CUDA Toolkit, targeting your GPU's compute capability) and point this
+  tool at the built cuBitCrack.exe. GPU workers only run in distributed
+  mode (they need a shared Supabase run to claim zones from) and only
+  search a plain --address (not --hash160 - BitCrack takes real addresses).
+  --list-gpus                     List detected NVIDIA GPUs (id, name) and exit.
+                                    Needs only the NVIDIA driver, not CUDA/BitCrack.
+  --gpu-device <id>                Use this GPU for the search (repeatable for
+                                    multiple GPUs). Each adds one more worker
+                                    alongside whatever --workers CPU threads run.
+  --bitcrack-path <path>           Path to your built cuBitCrack.exe. Falls back
+                                    to config/local.json's "bitcrackPath", the
+                                    BITCRACK_PATH env var, or a binary bundled
+                                    into this build from vendor/bitcrack/ (see
+                                    vendor/bitcrack/README.md), in that order.
+  --run-id <name>                  Join/create a distributed run under this name
+                                    instead of the default (puzzle<N>, or
+                                    range_<start>_<end>). A run's --chunk-size is
+                                    fixed forever at whatever it was when the run
+                                    was first created - a CPU-sized chunk (the
+                                    5,000,000-key default) makes a GPU zone finish
+                                    in milliseconds, so most of the GPU's time
+                                    goes to claim/spawn overhead instead of actual
+                                    scanning, and BitCrack's own progress line
+                                    may never even print once before the zone
+                                    ends. Give GPU workers their own --run-id with
+                                    a much larger --chunk-size (e.g. 2000000000+)
+                                    so zones run long enough to matter - both
+                                    runs still cover the exact same puzzle/range,
+                                    just as two independently-coordinated pools
+                                    rather than one shared one.
 
 This is a CPU brute-force / lottery-odds tool: puzzle ranges above ~50 bits
 are far beyond what any CPU (or realistically, any number of them) can fully
@@ -111,7 +148,8 @@ function parseArgs(argv) {
     reportIntervalMs: 5000,
     dailyReportMs: DAY_MS,
     chunkSize: 5_000_000n,
-    leaseSeconds: 600
+    leaseSeconds: 600,
+    gpuDeviceIds: []
   };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
@@ -179,6 +217,18 @@ function parseArgs(argv) {
       case '--worker-id':
         args.workerIdBase = next();
         break;
+      case '--list-gpus':
+        args.listGpus = true;
+        break;
+      case '--gpu-device':
+        args.gpuDeviceIds.push(Number(next()));
+        break;
+      case '--bitcrack-path':
+        args.bitcrackPath = next();
+        break;
+      case '--run-id':
+        args.runId = next();
+        break;
       default:
         throw new Error(`Unknown argument "${arg}". Run with --help for usage.`);
     }
@@ -192,13 +242,13 @@ function parseArgs(argv) {
 function resolveRangeAndLabel(args) {
   if (args.puzzle !== undefined) {
     const { start, end } = rangeForPuzzle(args.puzzle);
-    return { start, end, label: `puzzle${args.puzzle}` };
+    return { start, end, label: args.runId || `puzzle${args.puzzle}` };
   }
   if (args.start !== undefined && args.end !== undefined) {
     const start = parseHexBigInt(args.start, '--start');
     const end = parseHexBigInt(args.end, '--end');
     if (start > end) throw new Error('--start must be <= --end');
-    return { start, end, label: `range_${args.start.replace(/^0x/i, '')}_${args.end.replace(/^0x/i, '')}` };
+    return { start, end, label: args.runId || `range_${args.start.replace(/^0x/i, '')}_${args.end.replace(/^0x/i, '')}` };
   }
   throw new Error('Provide either --puzzle <n> or both --start and --end. Run with --help for usage.');
 }
@@ -244,6 +294,17 @@ function autofillPuzzleTarget(args) {
 
 async function main() {
   const args = parseArgs(process.argv.slice(2));
+
+  if (args.listGpus) {
+    const gpus = await listNvidiaGpus();
+    if (gpus.length === 0) {
+      console.log('No NVIDIA GPUs detected (or the NVIDIA driver / nvidia-smi isn\'t installed).');
+    } else {
+      for (const gpu of gpus) console.log(`${gpu.id}: ${gpu.name}`);
+    }
+    return;
+  }
+
   const { start, end, label } = resolveRangeAndLabel(args);
   autofillPuzzleTarget(args);
   const targetSet = buildTargetSet({ addresses: args.addresses, hash160s: args.hash160s });
@@ -266,6 +327,23 @@ async function main() {
     }
   }
 
+  let bitcrackPath;
+  if (args.gpuDeviceIds.length > 0) {
+    if (!distributedConfig) {
+      throw new Error('--gpu-device requires distributed mode (Supabase configured) - GPU workers claim zones from the shared run, they don\'t do a standalone local search.');
+    }
+    if (args.addresses.length === 0) {
+      throw new Error('--gpu-device requires a plain --address target (or --puzzle, which fills one in) - BitCrack searches real addresses, not raw --hash160 values.');
+    }
+    bitcrackPath = args.bitcrackPath || localConfig.resolveBitcrackPath();
+    if (!bitcrackPath) {
+      throw new Error('--gpu-device given but no BitCrack path set - pass --bitcrack-path, set it in config/local.json, set BITCRACK_PATH, or drop a build into vendor/bitcrack/ before packaging the GUI.');
+    }
+    if (!fs.existsSync(bitcrackPath)) {
+      throw new Error(`--bitcrack-path "${bitcrackPath}" doesn't exist. Build BitCrack first (see --help).`);
+    }
+  }
+
   const checkpointPath = args.checkpointPath || checkpoint.defaultPathFor(label);
   const workerIdBase = args.workerIdBase || `${os.hostname()}-${process.pid}`;
 
@@ -280,7 +358,7 @@ async function main() {
       chunkSize: args.chunkSize,
       targetHash160s
     });
-    const workerCount = args.workers || os.cpus().length;
+    const workerCount = args.workers !== undefined ? args.workers : os.cpus().length;
     workerRanges = Array.from({ length: workerCount }, () => ({ distributed: true }));
     console.log(`Joined distributed run "${label}" (creating it if it didn't already exist).`);
   } else {
@@ -343,7 +421,7 @@ async function main() {
         }
       }
     } else {
-      const workerCount = args.workers || os.cpus().length;
+      const workerCount = args.workers !== undefined ? args.workers : os.cpus().length;
       if (args.mode === 'random') {
         pivot = start;
         workerRanges = Array.from({ length: workerCount }, () => ({ parts: [{ from: start, to: end }], current: start }));
@@ -367,9 +445,11 @@ async function main() {
     }
   }
 
-  if (workerRanges.length === 0) {
-    // Only reachable via --reshard finding nothing left; nothing to spawn,
-    // nothing to wait on - let main() return and the process exit naturally.
+  if (workerRanges.length === 0 && args.gpuDeviceIds.length === 0) {
+    // No CPU workers (e.g. --reshard found nothing left, or a deliberate
+    // --workers 0 GPU-only run with no GPUs actually given either) and no
+    // GPU workers - nothing to spawn, nothing to wait on, let main() return
+    // and the process exit naturally.
     return;
   }
 
@@ -405,7 +485,7 @@ async function main() {
   }
 
   console.log(`Range: 0x${start.toString(16)} - 0x${end.toString(16)} (${(end - start + 1n).toString()} keys)`);
-  console.log(`Mode: ${args.mode}, workers: ${workerRanges.length}, targets: ${targetHash160s.length}`);
+  console.log(`Mode: ${args.mode}, CPU workers: ${workerRanges.length}, GPU workers: ${args.gpuDeviceIds.length}, targets: ${targetHash160s.length}`);
   console.log(distributedConfig ? `Coordination: distributed (Supabase run "${label}", worker id "${workerIdBase}", config via ${supabaseConfig.source})` : `Checkpoint: ${checkpointPath}`);
   console.log(`Discord log alerts: ${webhookUrl ? `enabled (via ${webhookSource})` : 'disabled (set --discord-webhook, config/local.json, or DISCORD_WEBHOOK_URL to enable)'}`);
   console.log(`Discord solved alerts: ${solvedWebhookUrl ? `enabled (via ${solvedWebhookSource})` : 'disabled'}`);
@@ -593,32 +673,11 @@ async function main() {
 
   alert(
     `Started searching ${label} on ${os.hostname()}: ${(end - start + 1n).toString()} keys, ` +
-    `${workerRanges.length} workers, mode=${args.mode}. Daily reports every ${formatDuration(args.dailyReportMs)}.`
+    `${workerRanges.length} CPU + ${args.gpuDeviceIds.length} GPU workers, mode=${args.mode}. ` +
+    `Daily reports every ${formatDuration(args.dailyReportMs)}.`
   );
 
-  workerRanges.forEach((range, workerId) => {
-    const workerData = distributedConfig
-      ? {
-          workerId,
-          isDistributed: true,
-          supabaseUrl: distributedConfig.url,
-          supabaseKey: distributedConfig.key,
-          runId: label,
-          workerIdString: `${workerIdBase}-${workerId}`,
-          leaseSeconds: args.leaseSeconds,
-          targetHash160s,
-          reportIntervalMs: args.reportIntervalMs
-        }
-      : {
-          workerId,
-          isDistributed: false,
-          parts: range.parts.map((p) => ({ from: p.from.toString(), to: p.to.toString() })),
-          current: range.current.toString(),
-          mode: args.mode,
-          targetHash160s,
-          reportIntervalMs: args.reportIntervalMs
-        };
-    const worker = new Worker(path.join(__dirname, '..', 'src', 'worker.js'), { workerData });
+  function attachWorkerHandlers(worker, workerId) {
     workers.push(worker);
 
     worker.on('message', (msg) => {
@@ -644,7 +703,7 @@ async function main() {
       console.error(`Worker ${workerId} error:`, err);
       alert(
         `Worker ${workerId} crashed on ${os.hostname()} (${label}): ${err.message}\n` +
-        `The other workers keep going, but you're down a core until this is restarted.`
+        `The other workers keep going, but you're down a core (or GPU) until this is restarted.`
       );
     });
 
@@ -677,6 +736,57 @@ async function main() {
         Promise.allSettled(pendingAlerts).then(() => process.exit(0));
       }
     });
+  }
+
+  workerRanges.forEach((range, workerId) => {
+    const workerData = distributedConfig
+      ? {
+          workerId,
+          isDistributed: true,
+          supabaseUrl: distributedConfig.url,
+          supabaseKey: distributedConfig.key,
+          runId: label,
+          workerIdString: `${workerIdBase}-${workerId}`,
+          leaseSeconds: args.leaseSeconds,
+          targetHash160s,
+          reportIntervalMs: args.reportIntervalMs
+        }
+      : {
+          workerId,
+          isDistributed: false,
+          parts: range.parts.map((p) => ({ from: p.from.toString(), to: p.to.toString() })),
+          current: range.current.toString(),
+          mode: args.mode,
+          targetHash160s,
+          reportIntervalMs: args.reportIntervalMs
+        };
+    const worker = new Worker(path.join(__dirname, '..', 'src', 'worker.js'), { workerData });
+    attachWorkerHandlers(worker, workerId);
+  });
+
+  // One worker per selected GPU, numbered after the CPU workers so IDs in
+  // logs/alerts are unambiguous. Each independently claims/scans/completes
+  // zones from the same shared run via BitCrack - see src/gpuWorker.js.
+  args.gpuDeviceIds.forEach((gpuDeviceId, i) => {
+    const workerId = workerRanges.length + i;
+    const worker = new Worker(path.join(__dirname, '..', 'src', 'worker.js'), {
+      workerData: {
+        workerId,
+        isDistributed: true,
+        isGpu: true,
+        supabaseUrl: distributedConfig.url,
+        supabaseKey: distributedConfig.key,
+        runId: label,
+        workerIdString: `${workerIdBase}-gpu${gpuDeviceId}`,
+        leaseSeconds: args.leaseSeconds,
+        reportIntervalMs: args.reportIntervalMs,
+        bitcrackPath,
+        gpuDeviceId,
+        targetAddress: args.addresses[0],
+        workDir: process.cwd()
+      }
+    });
+    attachWorkerHandlers(worker, workerId);
   });
 
   function gracefulShutdown() {

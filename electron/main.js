@@ -6,6 +6,12 @@ const path = require('path');
 const fs = require('fs');
 const { spawn } = require('child_process');
 
+const srcDir = app.isPackaged
+  ? path.join(process.resourcesPath, 'app.asar.unpacked', 'src')
+  : path.join(__dirname, '..', 'src');
+const { listNvidiaGpus } = require(path.join(srcDir, 'gpuDetect.js'));
+const { findBundledBitcrack } = require(path.join(srcDir, 'bitcrackBundle.js'));
+
 // Packaged apps often can't write to their own install directory (e.g.
 // Program Files), so checkpoints/found.txt live in a location Electron
 // guarantees is writable, not the app's source directory.
@@ -16,13 +22,19 @@ const solveScriptPath = app.isPackaged
   ? path.join(process.resourcesPath, 'app.asar.unpacked', 'bin', 'solve.js')
   : path.join(__dirname, '..', 'bin', 'solve.js');
 
+const puzzlesJsonPath = app.isPackaged
+  ? path.join(process.resourcesPath, 'app.asar.unpacked', 'data', 'puzzles.json')
+  : path.join(__dirname, '..', 'data', 'puzzles.json');
+
 let win = null;
 let child = null;
 
 function createWindow() {
   win = new BrowserWindow({
-    width: 900,
-    height: 700,
+    width: 1240,
+    height: 820,
+    minWidth: 900,
+    minHeight: 600,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
@@ -41,6 +53,9 @@ app.on('window-all-closed', () => {
 
 ipcMain.handle('get-work-dir', () => workDir);
 ipcMain.handle('get-cpu-count', () => os.cpus().length);
+ipcMain.handle('get-gpus', () => listNvidiaGpus());
+ipcMain.handle('get-bitcrack-path', () => findBundledBitcrack());
+ipcMain.handle('get-puzzles', () => JSON.parse(fs.readFileSync(puzzlesJsonPath, 'utf8')));
 
 ipcMain.handle('start-search', (event, options) => {
   if (child) throw new Error('A search is already running');
@@ -51,8 +66,31 @@ ipcMain.handle('start-search', (event, options) => {
   } else {
     args.push('--start', options.start, '--end', options.end, '--address', options.address);
   }
-  if (options.workers) args.push('--workers', String(options.workers));
-  if (options.mode) args.push('--mode', options.mode);
+  // Explicit undefined-check, not truthiness - 0 is a deliberate "no CPU
+  // workers" for a GPU-only run and must not fall back to solve.js's
+  // own all-cores default.
+  if (options.workers !== undefined) args.push('--workers', String(options.workers));
+  // No --mode flag at all - "random" mode has nothing to coordinate through
+  // a shared run (each worker would just sample independently), so it isn't
+  // supported once Supabase is configured, which this GUI always has baked
+  // in. Sequential is solve.js's own default, so there's nothing to pass.
+  for (const gpuId of options.gpuDeviceIds || []) {
+    args.push('--gpu-device', String(gpuId));
+  }
+  if (options.gpuDeviceIds && options.gpuDeviceIds.length > 0) {
+    if (options.bitcrackPath) args.push('--bitcrack-path', options.bitcrackPath);
+    // A run's chunk size is fixed forever at creation, and the CPU-sized
+    // default (5,000,000 keys) makes a GPU zone finish in milliseconds -
+    // most GPU time then goes to claim/spawn overhead instead of actual
+    // scanning, and BitCrack's own progress line may never even print once
+    // before the zone ends (verified: this is exactly what made GPU search
+    // look completely stuck at "0 keys/sec" despite genuinely working).
+    // GPU workers get their own run (same puzzle, different label) with a
+    // chunk size actually sized for GPU throughput, so CPU workers - if
+    // also running - keep their own small, lease-friendly chunk size.
+    if (options.puzzle) args.push('--run-id', `puzzle${options.puzzle}-gpu`);
+    args.push('--chunk-size', '2000000000');
+  }
 
   // Electron's own binary can run as plain Node (ELECTRON_RUN_AS_NODE=1),
   // so the packaged app never needs a separate bundled node.exe - it just

@@ -2,6 +2,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const { findBundledBitcrack } = require('./bitcrackBundle');
 
 // Every machine-specific secret this tool uses (Supabase, Discord webhooks)
 // lives in one place - config/local.json, gitignored - so moving to a new
@@ -83,4 +84,16 @@ function resolveSolvedWebhook() {
   return null;
 }
 
-module.exports = { resolveSupabase, resolveLogWebhook, resolveSolvedWebhook };
+// Where BitCrack's built .exe lives. An explicit local override (config/
+// local.json or the env var) wins first, for anyone pointing at their own
+// build. Otherwise fall back to a binary the app owner bundled into the
+// distributed .exe itself (see bitcrackBundle.js/vendor/bitcrack/) - that's
+// what lets a recipient use GPU mode with zero setup of their own.
+function resolveBitcrackPath() {
+  const config = load();
+  if (config.bitcrackPath) return config.bitcrackPath;
+  if (process.env.BITCRACK_PATH) return process.env.BITCRACK_PATH;
+  return findBundledBitcrack();
+}
+
+module.exports = { resolveSupabase, resolveLogWebhook, resolveSolvedWebhook, resolveBitcrackPath };

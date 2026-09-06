@@ -4,88 +4,353 @@
 <meta charset="utf-8">
 <title>BitCrack2</title>
 <style>
-  :root { color-scheme: dark; }
+  :root {
+    color-scheme: dark;
+    --bg: #0e1013;
+    --panel: #15181d;
+    --panel-2: #1a1e24;
+    --border: #262b33;
+    --text: #e8eaed;
+    --muted: #8b93a1;
+    --accent: #5b8cff;
+    --accent-dim: #2c3b63;
+    --green: #3ecf8e;
+    --green-dim: #1c3a2e;
+    --orange: #f2a93b;
+    --orange-dim: #4a3618;
+    --red: #ef5a5a;
+    --red-dim: #3d2020;
+  }
+  * { box-sizing: border-box; }
   body {
     margin: 0;
-    font-family: -apple-system, Segoe UI, sans-serif;
-    background: #14161a;
-    color: #e6e6e6;
+    font-family: -apple-system, "Segoe UI", sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    display: flex;
+    height: 100vh;
+    overflow: hidden;
+    font-size: 13px;
+  }
+  ::-webkit-scrollbar { width: 8px; height: 8px; }
+  ::-webkit-scrollbar-thumb { background: #2a2f38; border-radius: 4px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+
+  /* ---------- Sidebar: puzzle browser ---------- */
+  #sidebar {
+    width: 340px;
+    min-width: 340px;
+    background: var(--panel);
+    border-right: 1px solid var(--border);
     display: flex;
     flex-direction: column;
-    height: 100vh;
   }
-  header {
-    padding: 12px 16px;
-    background: #1c1f26;
-    border-bottom: 1px solid #2a2e37;
+  #sidebarHead {
+    padding: 14px 14px 10px;
+    border-bottom: 1px solid var(--border);
+  }
+  #sidebarHead h1 {
+    font-size: 15px;
+    margin: 0 0 10px;
+    color: var(--accent);
     display: flex;
     align-items: center;
-    gap: 12px;
-    flex-wrap: wrap;
+    gap: 8px;
   }
-  header h1 { font-size: 15px; margin: 0; margin-right: 8px; color: #9fb4ff; }
-  label { font-size: 12px; color: #a7adba; display: flex; align-items: center; gap: 4px; }
-  input, select {
-    background: #0f1116;
-    border: 1px solid #3a3f4b;
-    color: #e6e6e6;
+  #sidebarHead h1 .dot {
+    width: 8px; height: 8px; border-radius: 50%;
+    background: var(--green);
+    box-shadow: 0 0 8px var(--green);
+  }
+  #puzzleSearch {
+    width: 100%;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    color: var(--text);
+    border-radius: 6px;
+    padding: 7px 10px;
+    font-size: 12.5px;
+  }
+  #puzzleFilters {
+    display: flex;
+    gap: 6px;
+    margin-top: 8px;
+  }
+  .filterBtn {
+    flex: 1;
+    background: var(--panel-2);
+    border: 1px solid var(--border);
+    color: var(--muted);
+    border-radius: 6px;
+    padding: 5px 0;
+    font-size: 11px;
+    cursor: pointer;
+    text-align: center;
+  }
+  .filterBtn.active { background: var(--accent-dim); color: var(--accent); border-color: var(--accent); }
+  #puzzleSummary {
+    padding: 8px 14px;
+    font-size: 11px;
+    color: var(--muted);
+    border-bottom: 1px solid var(--border);
+  }
+  #puzzleList {
+    flex: 1;
+    overflow-y: auto;
+    padding: 6px;
+  }
+  .puzzleRow {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 7px 8px;
+    border-radius: 6px;
+    cursor: pointer;
+    border: 1px solid transparent;
+    margin-bottom: 2px;
+  }
+  .puzzleRow:hover { background: var(--panel-2); }
+  .puzzleRow.selected { background: var(--accent-dim); border-color: var(--accent); }
+  .puzzleNum {
+    width: 34px;
+    font-weight: 600;
+    color: var(--text);
+    font-variant-numeric: tabular-nums;
+  }
+  .puzzleAddr {
+    flex: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--muted);
+    font-family: Consolas, monospace;
+    font-size: 11px;
+  }
+  .puzzleBadge {
+    font-size: 9.5px;
+    font-weight: 700;
+    letter-spacing: 0.03em;
+    padding: 2px 6px;
     border-radius: 4px;
-    padding: 4px 6px;
-    font-size: 13px;
-    width: 90px;
+    white-space: nowrap;
   }
-  input[type="text"] { width: 220px; }
+  .puzzleBadge.solved { background: var(--green-dim); color: var(--green); }
+  .puzzleBadge.open { background: var(--orange-dim); color: var(--orange); }
+
+  /* ---------- Main content ---------- */
+  #main {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+  #topbar {
+    padding: 12px 20px;
+    background: var(--panel);
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    gap: 14px;
+  }
+  #topbar .spacer { flex: 1; }
+  #status {
+    font-size: 11px;
+    font-weight: 600;
+    padding: 4px 12px;
+    border-radius: 12px;
+    background: #2a2e37;
+    color: var(--muted);
+  }
+  #status.running { background: var(--green-dim); color: var(--green); }
   button {
     border: none;
-    border-radius: 4px;
-    padding: 6px 14px;
+    border-radius: 6px;
+    padding: 8px 18px;
     font-size: 13px;
-    cursor: pointer;
     font-weight: 600;
+    cursor: pointer;
   }
-  #startBtn { background: #2f8f4e; color: white; }
-  #startBtn:disabled { background: #2a3a30; color: #7a8a7f; cursor: not-allowed; }
-  #stopBtn { background: #a83a3a; color: white; }
-  #stopBtn:disabled { background: #3a2a2a; color: #8a7a7a; cursor: not-allowed; }
-  #status { font-size: 12px; padding: 3px 10px; border-radius: 12px; background: #33384a; }
-  #status.running { background: #234a2e; color: #7fe0a0; }
-  #log {
+  #startBtn { background: var(--green); color: #06231a; }
+  #startBtn:disabled { background: #223028; color: #4d5a53; cursor: not-allowed; }
+  #stopBtn { background: var(--red); color: #310c0c; }
+  #stopBtn:disabled { background: #3a2626; color: #6b4d4d; cursor: not-allowed; }
+
+  #content {
     flex: 1;
-    margin: 0;
-    padding: 12px 16px;
+    overflow-y: auto;
+    padding: 18px 20px;
+  }
+  .card {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 16px;
+    margin-bottom: 16px;
+  }
+  .card h2 {
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--muted);
+    margin: 0 0 12px;
+    font-weight: 700;
+  }
+
+  #puzzleDetail { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; }
+  #puzzleDetail .big { font-size: 26px; font-weight: 700; color: var(--accent); }
+  #puzzleDetail .addr { font-family: Consolas, monospace; font-size: 12px; color: var(--muted); }
+  #puzzleDetail .stat { display: flex; flex-direction: column; gap: 2px; }
+  #puzzleDetail .stat .label { font-size: 10px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+  #puzzleDetail .stat .value { font-size: 14px; font-weight: 600; }
+
+  .formGrid { display: flex; flex-wrap: wrap; gap: 16px 24px; align-items: flex-end; }
+  .field { display: flex; flex-direction: column; gap: 5px; }
+  .field label { font-size: 11px; color: var(--muted); font-weight: 600; }
+  .field input[type="number"], .field input[type="text"] {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    color: var(--text);
+    border-radius: 6px;
+    padding: 7px 10px;
+    font-size: 13px;
+    width: 140px;
+  }
+  .field input[type="text"] { width: 320px; }
+  .checkField { display: flex; align-items: center; gap: 7px; font-size: 12.5px; color: var(--text); }
+  #gpuChecks { display: flex; flex-direction: column; gap: 6px; }
+  #gpuChecks label { display: flex; align-items: center; gap: 8px; font-size: 12.5px; }
+
+  .statGrid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+    gap: 12px;
+  }
+  .statTile {
+    background: var(--panel-2);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 10px 12px;
+  }
+  .statTile .label { font-size: 10px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+  .statTile .value { font-size: 17px; font-weight: 700; margin-top: 3px; font-variant-numeric: tabular-nums; }
+
+  #foundBanner {
+    background: linear-gradient(90deg, #1c3a2e, #143024);
+    border: 1px solid var(--green);
+    color: var(--green);
+    border-radius: 10px;
+    padding: 14px 16px;
+    margin-bottom: 16px;
+    font-weight: 700;
+    font-size: 14px;
+  }
+
+  #log {
+    background: #0a0c0f;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 10px 12px;
+    height: 220px;
     overflow-y: auto;
     font-family: Consolas, monospace;
-    font-size: 12.5px;
+    font-size: 11.5px;
     white-space: pre-wrap;
     word-break: break-all;
+    color: #b7bec9;
   }
+
   footer {
-    padding: 6px 16px;
-    background: #1c1f26;
-    border-top: 1px solid #2a2e37;
-    font-size: 11px;
-    color: #7a8090;
+    padding: 7px 20px;
+    background: var(--panel);
+    border-top: 1px solid var(--border);
+    font-size: 10.5px;
+    color: var(--muted);
   }
-  .row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+
+  [hidden] { display: none !important; }
 </style>
 </head>
 <body>
-  <header>
-    <h1>BitCrack2</h1>
-    <label>Puzzle # <input type="number" id="puzzle" min="1" max="160" value="71"></label>
-    <label id="workersLabel">Workers <input type="number" id="workers" min="1"></label>
-    <label>Mode
-      <select id="mode">
-        <option value="sequential">sequential</option>
-        <option value="random">random</option>
-      </select>
-    </label>
-    <button id="startBtn">Start</button>
-    <button id="stopBtn" disabled>Stop</button>
-    <span id="status">idle</span>
-  </header>
-  <pre id="log"></pre>
-  <footer id="workDir">Data directory: (loading...)</footer>
+  <div id="sidebar">
+    <div id="sidebarHead">
+      <h1><span class="dot"></span> BitCrack2</h1>
+      <input type="text" id="puzzleSearch" placeholder="Search puzzle # or address...">
+      <div id="puzzleFilters">
+        <div class="filterBtn active" data-filter="all">All</div>
+        <div class="filterBtn" data-filter="open">Unsolved</div>
+        <div class="filterBtn" data-filter="solved">Solved</div>
+      </div>
+    </div>
+    <div id="puzzleSummary">Loading puzzles...</div>
+    <div id="puzzleList"></div>
+  </div>
+
+  <div id="main">
+    <div id="topbar">
+      <button id="startBtn">Start</button>
+      <button id="stopBtn" disabled>Stop</button>
+      <span id="status">idle</span>
+      <span class="spacer"></span>
+      <span id="workDir" style="font-size:11px;color:var(--muted)"></span>
+    </div>
+
+    <div id="content">
+      <div id="foundBanner" hidden></div>
+
+      <div class="card">
+        <h2>Selected Puzzle</h2>
+        <div id="puzzleDetail">
+          <div class="big" id="detailNum">#71</div>
+          <div class="addr" id="detailAddr">1PWo3JeB9jrGwfHDNpdGK54CRas7fsVzXU</div>
+          <div class="stat"><span class="label">Status</span><span class="value" id="detailStatus">Unsolved</span></div>
+          <div class="stat"><span class="label">Reward</span><span class="value" id="detailReward">-</span></div>
+          <div class="stat"><span class="label">Range size</span><span class="value" id="detailRange">-</span></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Search Configuration</h2>
+        <div class="formGrid">
+          <div class="field">
+            <label>&nbsp;</label>
+            <span class="checkField"><input type="checkbox" id="useCpu" checked> Use CPU</span>
+          </div>
+          <div class="field">
+            <label id="workersLabel">Workers</label>
+            <input type="number" id="workers" min="1">
+          </div>
+          <div class="field" id="gpuField" hidden>
+            <label>GPU(s)</label>
+            <div id="gpuChecks"></div>
+          </div>
+          <div class="field" id="bitcrackPathField" hidden>
+            <label>BitCrack path</label>
+            <input type="text" id="bitcrackPath" placeholder="C:\path\to\cuBitCrack.exe">
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Live Stats</h2>
+        <div class="statGrid">
+          <div class="statTile"><div class="label">Elapsed</div><div class="value" id="statElapsed">-</div></div>
+          <div class="statTile"><div class="label">Keys checked (session)</div><div class="value" id="statChecked">-</div></div>
+          <div class="statTile"><div class="label">Rate</div><div class="value" id="statRate">-</div></div>
+          <div class="statTile"><div class="label">CPU workers</div><div class="value" id="statCpuWorkers">-</div></div>
+          <div class="statTile"><div class="label">GPU workers</div><div class="value" id="statGpuWorkers">-</div></div>
+          <div class="statTile"><div class="label">Coordination</div><div class="value" id="statRunId">-</div></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Log</h2>
+        <pre id="log"></pre>
+      </div>
+    </div>
+
+    <footer id="footer">Data directory: (loading...)</footer>
+  </div>
+
   <script src="renderer.js"></script>
 </body>
 </html>
