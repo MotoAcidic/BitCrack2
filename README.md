@@ -245,22 +245,35 @@ deliberately omits it (see [Alerts](#alerts-discord)).
 
 The GUI is Windows-only by design (see the exe distribution section above),
 but the CLI has its own zero-prerequisite build for Linux - a single
-executable with no Node.js needed at runtime, same idea as the Windows exe:
+executable with no Node.js needed at runtime, same idea as the Windows exe.
+The actual packaging must run on Linux itself (a real machine, or WSL2 on
+Windows), since the native secp256k1 addon is platform-specific and needs
+`node_modules` actually installed on this OS to pick up the right prebuild -
+but if you're on Windows with WSL2 installed, you don't need to leave
+PowerShell for that:
+
+```powershell
+npm run cli:build:linux
+```
+
+This transparently runs the build inside your default WSL distro (`wsl -d
+Ubuntu --cd %cd% -- bash ./scripts/build-linux.sh` under the hood) and drops
+the result back at `dist-linux/bitcrack2`, right alongside `dist/` from
+`gui:build`. Already inside a Linux shell (a real server, or a WSL terminal
+you opened yourself)? Run the same underlying script directly instead:
 
 ```bash
 ./scripts/build-linux.sh
 ```
 
-Run this **on Linux itself** (a real machine, or WSL2 on Windows) - not
-cross-built from Windows, since the native secp256k1 addon is
-platform-specific and needs `node_modules` actually installed on this OS to
-pick up the right prebuild. It re-runs `scripts/bake-config.js` first (same
-as the GUI build), so your Supabase/Discord config from `config/local.json`
-ends up baked into the binary the same way - a recipient needs nothing
-configured. Verified end-to-end on Ubuntu 24.04 (WSL2): a real search finds
-a known key correctly through the packaged binary, `SIGTERM` triggers the
-same clean checkpoint-save/exit as Ctrl+C (see below - matters for systemd),
-and `--list-gpus` detects a real NVIDIA GPU passed through from Windows.
+Either way it re-runs `scripts/bake-config.js` first (same as the GUI
+build), so your Supabase/Discord config from `config/local.json` ends up
+baked into the binary the same way - a recipient needs nothing configured.
+Verified end-to-end on Ubuntu 24.04 (WSL2), including through the exact
+`npm run cli:build:linux` PowerShell path above: a real search finds a known
+key correctly through the packaged binary, `SIGTERM` triggers the same
+clean checkpoint-save/exit as Ctrl+C (see below - matters for systemd), and
+`--list-gpus` detects a real NVIDIA GPU passed through from Windows.
 
 Result: `dist-linux/bitcrack2` - copy it anywhere and run it:
 

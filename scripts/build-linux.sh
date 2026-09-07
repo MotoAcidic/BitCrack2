@@ -10,12 +10,25 @@
 set -e
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
+# A plain non-interactive `bash script.sh` (e.g. how this gets invoked from
+# Windows via `wsl --cd . -- bash ./scripts/build-linux.sh`) doesn't source
+# ~/.bashrc the way an interactive terminal would - nvm's PATH setup lives
+# there and wouldn't take effect otherwise, even though node/npm work fine
+# when you run this same script by hand in an interactive shell.
+if ! command -v node &>/dev/null && [ -s "$HOME/.nvm/nvm.sh" ]; then
+  . "$HOME/.nvm/nvm.sh"
+fi
+if ! command -v node &>/dev/null; then
+  echo "node not found. Install Node.js first - e.g. via nvm: https://github.com/nvm-sh/nvm" >&2
+  exit 1
+fi
+
 if [ ! -d node_modules ] || [ ! -d node_modules/@yao-pkg ]; then
   echo "Installing dependencies (including @yao-pkg/pkg, the packager)..."
   npm install
 fi
 
-npm run cli:build:linux
+npm run _pkg:linux
 
 echo ""
 echo "Built: dist-linux/bitcrack2 ($(du -h dist-linux/bitcrack2 | cut -f1))"

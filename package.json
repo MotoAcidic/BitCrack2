@@ -17,7 +17,8 @@
     "gui": "electron .",
     "prebuild:bake": "node scripts/bake-config.js",
     "gui:build": "npm run prebuild:bake && electron-builder --win portable",
-    "cli:build:linux": "npm run prebuild:bake && pkg -t node22-linux-x64 bin/solve.js -o dist-linux/bitcrack2"
+    "_pkg:linux": "npm run prebuild:bake && pkg -c package.json -t node22-linux-x64 bin/solve.js -o dist-linux/bitcrack2",
+    "cli:build:linux": "wsl -d Ubuntu --cd %cd% -- bash ./scripts/build-linux.sh"
   },
   "main": "electron/main.js",
   "dependencies": {
