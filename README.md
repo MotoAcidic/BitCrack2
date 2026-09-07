@@ -48,12 +48,15 @@ Range (pick one):
 
 - `--puzzle <n>` - search puzzle #n's range: `[2^(n-1), 2^n - 1]`, and its target address is looked up automatically from `data/puzzles.json` (see [Puzzle data](#puzzle-data) below) - no need to pass `--address` too
 - `--start <hex>` / `--end <hex>` - manual range override
+- Neither, with `--mode random` (see below) - defaults to the entire valid keyspace. There's no way to derive a meaningful range from a target address/list on its own (an address reveals nothing about where its private key sits - that's what keeps the cryptography secure), so a random/lottery search against your own list has nothing to bound it to except "everywhere."
 
 Target (required with `--start`/`--end`; optional with `--puzzle`, since that fills it in automatically):
 
 - `--address <addr>` - P2PKH ("1...") or native SegWit/bech32 ("bc1q...") address to match (repeatable). Overrides the auto-filled address if used together with `--puzzle`. Not P2SH ("3...") or taproot ("bc1p...") - see `--address-file` below for why.
 - `--hash160 <hex>` - raw hash160 to match, 40 hex chars (repeatable)
-- `--address-file <path>` - a bulk address list, one per line (or `address,balance` - only the first token per line is used), for checking your own custom target list instead of/alongside a puzzle - e.g. a funded-addresses dump from [addresses.loyce.club](https://addresses.loyce.club/). Unlike `--address`, this is lenient: blank lines and unsupported address types are just skipped and counted rather than failing the whole load, since most lines in a large third-party list will legitimately be a type this tool can't search for (P2SH's hash160 is of a script, not a pubkey, so it's unreachable by this tool's pubkey-based search regardless of key; taproot has no single-pubkey hash160 at all). Not usable with `--gpu-device` (BitCrack takes one target address at a time - copy the one you want into `--address` instead). The GUI's "Custom List" mode has a file picker for this that never loads the file's content into the app itself, just its path - safe for very large lists.
+- `--address-file <path>` - a bulk address list, one per line (or `address,balance` - only the first token per line is used), for checking your own custom target list instead of/alongside a puzzle - e.g. a funded-addresses dump from [addresses.loyce.club](https://addresses.loyce.club/). Unlike `--address`, this is lenient: blank lines and unsupported address types are just skipped and counted rather than failing the whole load, since most lines in a large third-party list will legitimately be a type this tool can't search for (P2SH's hash160 is of a script, not a pubkey, so it's unreachable by this tool's pubkey-based search regardless of key; taproot has no single-pubkey hash160 at all). Works with `--gpu-device` too - BitCrack's own `-i FILE` support is used under the hood, so a loaded file or several `--address` values both work on GPU now, not just a single address. GPU search only ever matches legacy P2PKH ("1...") address text though (BitCrack's binary doesn't recognize bech32/P2SH/taproot text at all), so anything else in the list is silently unsearchable on GPU - a startup log line reports how many targets ended up usable vs. skipped for that reason. The GUI's "Custom List" mode has a file picker for this that never loads the file's content into the app itself, just its path - safe for very large lists.
+
+  The file is streamed line-by-line and matched against a flat, sorted, memory-bounded index rather than a plain in-memory `Set` - a real dump of tens of millions of addresses (the loyce.club ones can be 1GB+) would otherwise exceed a JS `Set`'s hard maximum size and crash. The first run against a given file parses and sorts every entry, which for a multi-million-line list can take several minutes (a console message says so at startup) - a `<file>.bitcrack2-index-cache` file is written alongside it afterward, so any later run against the same file (e.g. trying it against several puzzles in a row) loads instantly instead of re-parsing. The cache is automatically rebuilt if the source file's contents change (detected via its modification time); it's only used when `--address-file` is the sole target source (not combined with `--address`/`--hash160`).
 
 Options:
 
@@ -164,8 +167,11 @@ The actual key stays local in `found.txt` on whichever machine found it.
 This replaces the local checkpoint file entirely for a given run (the shared
 DB *is* the checkpoint) - `--resume`, `--fresh`, `--reshard`, `--no-rotate`
 and `--checkpoint` don't apply and error if combined with distributed mode.
-Only `--mode sequential` is supported (random mode has nothing to coordinate -
-each worker already samples independently). Extra flags:
+`--mode random` runs standalone on that one machine even with Supabase
+configured, falling back to a local checkpoint instead - a shared run's whole
+purpose is dividing a range into fixed zones to claim, and random sampling
+has nothing like that to coordinate (every worker, anywhere, just keeps
+guessing forever). Extra flags:
 
 - `--chunk-size <n>` - keys per zone, decimal (default `5000000`, sized for CPU throughput)
 - `--lease-seconds <n>` - seconds before an unfinished zone's claim expires and becomes reclaimable (default `600`)

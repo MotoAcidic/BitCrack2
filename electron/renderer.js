@@ -36,6 +36,8 @@ const customDetailRange = document.getElementById('customDetailRange');
 const customDetailWarning = document.getElementById('customDetailWarning');
 const loadAddressFileBtn = document.getElementById('loadAddressFileBtn');
 const loadedFileSummary = document.getElementById('loadedFileSummary');
+const strategyTabs = document.getElementById('strategyTabs');
+const randomStrategyNote = document.getElementById('randomStrategyNote');
 
 const useCpuCheckbox = document.getElementById('useCpu');
 const workersInput = document.getElementById('workers');
@@ -60,6 +62,17 @@ let activeFilter = 'all';
 let searchMode = 'puzzle'; // 'puzzle' | 'custom'
 let loadedFile = null; // { filePath, count, skipped } | null - a bulk address list, never rendered into the DOM
 let isRunning = false;
+let customStrategy = 'sequential'; // 'sequential' | 'random'
+let savedSequentialStart = '';
+let savedSequentialEnd = '';
+
+// secp256k1's group order - every valid private key is in [1, ORDER - 1].
+// Matches src/range.js's fullKeyspaceRange(), used to fill (and display)
+// the actual bounds "Random" mode searches, rather than leaving the
+// range fields blank or showing a misleading placeholder.
+const SECP256K1_ORDER = 0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEBAAEDCE6AF48A03BBFD25E8CD0364141n;
+const FULL_KEYSPACE_START = '0x1';
+const FULL_KEYSPACE_END = `0x${(SECP256K1_ORDER - 1n).toString(16)}`;
 
 function formatCommas(n) {
   return n.toLocaleString('en-US');
@@ -133,8 +146,13 @@ function updateCustomSummary() {
   customDetailRange.textContent = rangeText;
   try {
     localStorage.setItem('customAddresses', customAddressesInput.value);
-    localStorage.setItem('customStart', customStartInput.value);
-    localStorage.setItem('customEnd', customEndInput.value);
+    // Only remember a manually-typed sequential range - the random-mode
+    // fields hold the full keyspace bounds, which are derived, not typed,
+    // and would otherwise overwrite the user's actual saved range.
+    if (customStrategy === 'sequential') {
+      localStorage.setItem('customStart', customStartInput.value);
+      localStorage.setItem('customEnd', customEndInput.value);
+    }
   } catch (_) { /* ignore */ }
   updateStartButtonState();
 }
@@ -169,9 +187,50 @@ function switchMode(mode) {
   customModeSection.hidden = isPuzzle;
   puzzleDetailCard.hidden = !isPuzzle;
   customDetailCard.hidden = isPuzzle;
+  applyGpuAvailability();
   updateStartButtonState();
 }
 
+// GPU search drives BitCrack against a fixed --keyspace zone claimed from a
+// shared run - random/lottery mode deliberately runs standalone with no
+// fixed zones to claim (see bin/solve.js), so there's nothing for a GPU
+// worker to do there. Forced off (not just warned about) whenever that
+// combination would apply, and re-applied after a run ends since the
+// generic isRunning re-enable in setRunning() doesn't know about this.
+function applyGpuAvailability() {
+  const gpuUnavailable = !isRunning && searchMode === 'custom' && customStrategy === 'random';
+  for (const checkbox of gpuChecks.querySelectorAll('input[type="checkbox"]')) {
+    checkbox.disabled = isRunning || gpuUnavailable;
+    if (gpuUnavailable) checkbox.checked = false;
+  }
+}
+
+function setCustomStrategy(strategy) {
+  customStrategy = strategy;
+  for (const tab of strategyTabs.querySelectorAll('.modeTab')) {
+    tab.classList.toggle('active', tab.dataset.strategy === strategy);
+  }
+  const isRandom = strategy === 'random';
+  randomStrategyNote.hidden = !isRandom;
+  customStartInput.readOnly = isRandom;
+  customEndInput.readOnly = isRandom;
+  if (isRandom) {
+    savedSequentialStart = customStartInput.value;
+    savedSequentialEnd = customEndInput.value;
+    customStartInput.value = FULL_KEYSPACE_START;
+    customEndInput.value = FULL_KEYSPACE_END;
+  } else {
+    customStartInput.value = savedSequentialStart;
+    customEndInput.value = savedSequentialEnd;
+  }
+  applyGpuAvailability();
+  updateCustomSummary();
+}
+
+strategyTabs.addEventListener('click', (e) => {
+  const tab = e.target.closest('.modeTab');
+  if (tab) setCustomStrategy(tab.dataset.strategy);
+});
 modeTabs.addEventListener('click', (e) => {
   const tab = e.target.closest('.modeTab');
   if (tab) switchMode(tab.dataset.mode);
@@ -181,12 +240,11 @@ customStartInput.addEventListener('input', updateCustomSummary);
 customEndInput.addEventListener('input', updateCustomSummary);
 gpuChecks.addEventListener('change', () => updateStartButtonState());
 
-// One place deciding whether Start is clickable, since three different
-// things can block it depending on mode: already running, an already-
-// solved puzzle selected, or (custom mode) GPU selected alongside more
-// than one target address - BitCrack's own CLI only takes one address at
-// a time, so that combination would silently only ever search the first
-// one if left unchecked here.
+// One place deciding whether Start is clickable, and - just as importantly -
+// *why* it isn't: silently leaving it disabled with no explanation is what
+// made a missing (placeholder-only, never actually typed into) start/end
+// range look like the app was just broken. Every reason gets its own line
+// in the same warning box the GPU caveat already used.
 function updateStartButtonState() {
   if (isRunning) {
     startBtn.disabled = true;
@@ -199,16 +257,22 @@ function updateStartButtonState() {
   const addrs = parseCustomAddresses();
   const totalCount = addrs.length + (loadedFile ? loadedFile.count : 0);
   const gpuSelected = selectedGpuIds().length > 0;
-  // BitCrack (GPU) takes exactly one target address per run - a loaded
-  // file is disallowed for GPU entirely, regardless of its size.
-  const blockedForGpu = gpuSelected && (loadedFile !== null || addrs.length > 1);
-  customDetailWarning.hidden = !blockedForGpu;
-  if (blockedForGpu) {
-    customDetailWarning.textContent = loadedFile
-      ? 'GPU search doesn\'t support a loaded address file - clear it above, or uncheck the GPU(s) to search it via CPU instead.'
-      : 'GPU search only checks one target address at a time - remove the extra addresses above, or uncheck the GPU(s) to search all of them via CPU instead.';
+  const missingTargets = totalCount === 0;
+  const missingRange = !customStartInput.value.trim() || !customEndInput.value.trim();
+
+  const warnings = [];
+  if (missingTargets) warnings.push('Enter at least one address above, or load an address file, before starting.');
+  if (missingRange) warnings.push('Enter both a start and end range (hex) above before starting.');
+  if (gpuSelected) {
+    // Not a blocker anymore - BitCrack's own -i FILE support means a loaded
+    // file or several addresses work on GPU too - just a heads-up that it
+    // only ever matches legacy P2PKH ("1...") address text among them.
+    warnings.push('GPU search only matches legacy P2PKH ("1...") addresses - bech32/P2SH/taproot addresses above or in a loaded file are skipped for GPU (still searched if you use CPU instead).');
   }
-  startBtn.disabled = totalCount === 0 || !customStartInput.value.trim() || !customEndInput.value.trim() || blockedForGpu;
+  customDetailWarning.hidden = warnings.length === 0;
+  customDetailWarning.innerHTML = warnings.map((w) => `<div>${w}</div>`).join('');
+
+  startBtn.disabled = missingTargets || missingRange;
 }
 
 function matchesFilter(p) {
@@ -309,11 +373,9 @@ function setRunning(running) {
   customStartInput.disabled = running;
   customEndInput.disabled = running;
   puzzleSearch.disabled = false; // browsing puzzles while running is fine, just doesn't change the active run
-  for (const checkbox of gpuChecks.querySelectorAll('input[type="checkbox"]')) {
-    checkbox.disabled = running;
-  }
   statusEl.textContent = running ? 'running' : 'idle';
   statusEl.className = running ? 'running' : '';
+  applyGpuAvailability();
   updateStartButtonState();
 }
 
@@ -377,9 +439,9 @@ async function init() {
     const savedAddresses = localStorage.getItem('customAddresses');
     if (savedAddresses) customAddressesInput.value = savedAddresses;
     const savedStart = localStorage.getItem('customStart');
-    if (savedStart) customStartInput.value = savedStart;
+    if (savedStart) customStartInput.value = savedSequentialStart = savedStart;
     const savedEnd = localStorage.getItem('customEnd');
-    if (savedEnd) customEndInput.value = savedEnd;
+    if (savedEnd) customEndInput.value = savedSequentialEnd = savedEnd;
   } catch (_) { /* ignore */ }
   updateCustomSummary();
 
@@ -400,7 +462,8 @@ startBtn.addEventListener('click', async () => {
         start: customStartInput.value.trim(),
         end: customEndInput.value.trim(),
         addresses: parseCustomAddresses(),
-        addressFilePath: loadedFile ? loadedFile.filePath : undefined
+        addressFilePath: loadedFile ? loadedFile.filePath : undefined,
+        mode: customStrategy === 'random' ? 'random' : undefined
       };
   try {
     await window.bitcrack.startSearch({

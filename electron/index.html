@@ -102,6 +102,8 @@
     cursor: pointer;
   }
   .modeTab.active { background: var(--accent-dim); color: var(--accent); border-color: var(--accent); }
+  #strategyTabs { display: flex; gap: 6px; }
+  #strategyTabs .modeTab { font-size: 11px; padding: 6px 4px; }
   #puzzleModeSection { flex: 1; display: flex; flex-direction: column; overflow-y: hidden; min-height: 0; }
   #customModeSection { flex: 1; display: flex; flex-direction: column; overflow-y: auto; }
   #customAddresses {
@@ -129,7 +131,9 @@
     font-size: 11.5px;
     font-family: Consolas, monospace;
   }
+  #customRangeFields input:read-only { opacity: 0.6; cursor: default; }
   #customSummary { padding: 0 14px 12px; font-size: 11px; color: var(--muted); }
+  #customDetailWarning div + div { margin-top: 6px; }
   #puzzleSummary {
     padding: 8px 14px;
     font-size: 11px;
@@ -340,7 +344,8 @@
     <div id="customModeSection" hidden>
       <div style="padding:12px 14px; font-size:11px; color:var(--muted);">
         Your own target list, checked against a range you choose - not tied to a puzzle. One address per line.
-        GPU search only ever checks the first address; CPU search checks all of them. Need a list to try? Try
+        CPU search checks every address; GPU search checks them all too, but only ever matches legacy P2PKH
+        ("1...") addresses - bech32/P2SH/taproot entries are CPU-only. Need a list to try? Try
         <a href="https://addresses.loyce.club/" target="_blank" style="color:var(--accent);">addresses.loyce.club</a>
         for a regularly-updated dump of every funded Bitcoin address, then load the file below.
       </div>
@@ -348,6 +353,18 @@
       <div style="padding:10px 14px 0;">
         <button id="loadAddressFileBtn" style="width:100%; background:var(--panel-2); color:var(--text); border:1px solid var(--border); font-size:11.5px; padding:7px 0;">Load address file...</button>
         <div id="loadedFileSummary" style="font-size:11px; color:var(--muted); margin-top:6px;" hidden></div>
+      </div>
+      <div style="padding:12px 14px 0;">
+        <div id="strategyTabs">
+          <div class="modeTab active" data-strategy="sequential">Sequential (a range you pick)</div>
+          <div class="modeTab" data-strategy="random">Random (search everything)</div>
+        </div>
+      </div>
+      <div id="randomStrategyNote" style="padding:8px 14px 0; font-size:11px; color:var(--muted);" hidden>
+        Picks private keys at random across the <em>entire</em> keyspace instead of a range you choose - there's no way
+        to derive a meaningful range from addresses alone (that's what keeps Bitcoin secure). Realistically, this will
+        never stumble onto a specific address - it's only worth running if you have a specific reason to think a key
+        might be unusually small or weak. GPU search isn't available in this mode.
       </div>
       <div id="customRangeFields">
         <div class="field">

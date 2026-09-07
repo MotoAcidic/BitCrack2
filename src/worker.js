@@ -5,11 +5,17 @@ const keys = require('./keys');
 const { randomBigIntInRange } = require('./random');
 const distributed = require('./distributed');
 const gpuWorker = require('./gpuWorker');
+const { TargetIndex } = require('./targetIndex');
 
 const PROGRESS_BATCH = 4096;
 
-const { workerId, mode, targetHash160s, reportIntervalMs, isDistributed, isGpu } = workerData;
-const targetSet = new Set(targetHash160s);
+const { workerId, mode, targetIndexShareable, reportIntervalMs, isDistributed, isGpu } = workerData;
+// Rehydrated from a SharedArrayBuffer, not cloned - every CPU worker thread
+// reads the exact same underlying memory instead of each getting its own
+// full copy, which matters once a target list runs into the tens of
+// millions of entries (a real addresses.loyce.club-sized list). See
+// targetIndex.js for why this isn't a plain Set.
+const targetIndex = targetIndexShareable ? TargetIndex.fromShareable(targetIndexShareable) : null;
 
 // Real, contiguous BigInt sub-ranges to process in order (usually 1; more
 // than 1 only for a worker whose assignment straddles a rotation wrap-point
@@ -40,10 +46,13 @@ function sleep(ms) {
 
 function checkMatch(privKeyBigInt, pubKeyCompressed) {
   const hashes = keys.pubKeyToHash160(pubKeyCompressed);
-  if (targetSet.has(hashes.compressed.toString('hex'))) {
+  // Compares raw 20-byte buffers directly - no hex-string conversion (and
+  // allocation) per candidate key needed now that matching is a binary
+  // search over raw bytes instead of a Set<string> lookup.
+  if (targetIndex.has(hashes.compressed)) {
     return privKeyBigInt;
   }
-  if (targetSet.has(hashes.uncompressed.toString('hex'))) {
+  if (targetIndex.has(hashes.uncompressed)) {
     return privKeyBigInt;
   }
   return null;
@@ -210,7 +219,7 @@ async function runDistributed() {
 // CPU or GPU.
 async function runGpu() {
   const config = { url: workerData.supabaseUrl, key: workerData.supabaseKey };
-  const { runId, workerIdString, leaseSeconds, bitcrackPath, gpuDeviceId, targetAddress, workDir } = workerData;
+  const { runId, workerIdString, leaseSeconds, bitcrackPath, gpuDeviceId, targetAddress, targetsFile, workDir } = workerData;
 
   const outcome = await gpuWorker.runGpuDistributed({
     bitcrackPath,
@@ -219,6 +228,7 @@ async function runGpu() {
     workerIdString,
     leaseSeconds,
     targetAddress,
+    targetsFile,
     supabaseConfig: config,
     workDir,
     reportProgress: (keysChecked) => reportProgress(0n, Number(keysChecked)),

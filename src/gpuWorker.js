@@ -31,14 +31,17 @@ function parseProgressLine(line) {
 }
 
 // Runs BitCrack against exactly one claimed zone. Resolves 'found' | 'stopped' | 'done'.
-function runOneZone({ bitcrackPath, deviceId, targetAddress, from, to, resultsFile, onProgress, isStopRequested }) {
+// Exactly one of targetAddress (single address) or targetsFile (BitCrack's
+// own `-i FILE`, one address per line - it skips/reports invalid lines
+// itself) must be given.
+function runOneZone({ bitcrackPath, deviceId, targetAddress, targetsFile, from, to, resultsFile, onProgress, isStopRequested }) {
   return new Promise((resolve, reject) => {
     const args = [
       '-d', String(deviceId),
       '--keyspace', `${from.toString(16)}:${to.toString(16)}`,
       '--compression', 'both',
       '-o', resultsFile,
-      targetAddress
+      ...(targetsFile ? ['-i', targetsFile] : [targetAddress])
     ];
     // Windows can't exec a .bat/.cmd wrapper directly (spawn EINVAL) without
     // shell interpretation - a real cuBitCrack.exe doesn't need this, but a
@@ -96,7 +99,7 @@ function runOneZone({ bitcrackPath, deviceId, targetAddress, from, to, resultsFi
 // and claims the next one - the GPU equivalent of worker.js's
 // runDistributed(). Resolves 'found' | 'stopped' | 'exhausted' | 'error'.
 async function runGpuDistributed({
-  bitcrackPath, deviceId, runId, workerIdString, leaseSeconds, targetAddress,
+  bitcrackPath, deviceId, runId, workerIdString, leaseSeconds, targetAddress, targetsFile,
   supabaseConfig, workDir, reportProgress, reportFound, isStopRequested
 }) {
   const resultsFile = path.join(workDir, `bitcrack-results-gpu${deviceId}-${process.pid}.txt`);
@@ -120,6 +123,7 @@ async function runGpuDistributed({
         bitcrackPath,
         deviceId,
         targetAddress,
+        targetsFile,
         from: claim.from,
         to: claim.to,
         resultsFile,

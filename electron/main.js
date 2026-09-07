@@ -11,7 +11,7 @@ const srcDir = app.isPackaged
   : path.join(__dirname, '..', 'src');
 const { listNvidiaGpus } = require(path.join(srcDir, 'gpuDetect.js'));
 const { findBundledBitcrack } = require(path.join(srcDir, 'bitcrackBundle.js'));
-const { parseAddressFile } = require(path.join(srcDir, 'target.js'));
+const { countAddressFile } = require(path.join(srcDir, 'target.js'));
 
 // Packaged apps often can't write to their own install directory (e.g.
 // Program Files), so checkpoints/found.txt live in a location Electron
@@ -71,8 +71,8 @@ ipcMain.handle('pick-address-file', async () => {
   });
   if (result.canceled || result.filePaths.length === 0) return null;
   const filePath = result.filePaths[0];
-  const parsed = await parseAddressFile(filePath);
-  return { filePath, count: parsed.hash160s.size, skipped: parsed.skipped };
+  const parsed = await countAddressFile(filePath);
+  return { filePath, count: parsed.matched, skipped: parsed.skipped };
 });
 
 ipcMain.handle('start-search', (event, options) => {
@@ -87,6 +87,7 @@ ipcMain.handle('start-search', (event, options) => {
       args.push('--address', address);
     }
     if (options.addressFilePath) args.push('--address-file', options.addressFilePath);
+    if (options.mode) args.push('--mode', options.mode);
   }
   // Explicit undefined-check, not truthiness - 0 is a deliberate "no CPU
   // workers" for a GPU-only run and must not fall back to solve.js's

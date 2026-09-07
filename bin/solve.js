@@ -7,10 +7,10 @@ const fs = require('fs');
 const { Worker } = require('worker_threads');
 const bs58check = require('bs58check');
 
-const { rangeForPuzzle, parseHexBigInt, rotatedSegments } = require('../src/range');
+const { rangeForPuzzle, parseHexBigInt, rotatedSegments, fullKeyspaceRange } = require('../src/range');
 const { splitSegments } = require('../src/segments');
 const { randomBigIntInRange } = require('../src/random');
-const { buildTargetSet, parseAddressFile } = require('../src/target');
+const { buildTargetIndex, writeGpuAddressFile } = require('../src/target');
 const checkpoint = require('../src/checkpoint');
 const { sendDiscordAlert } = require('../src/alert');
 const { getPuzzle, getAllPuzzles } = require('../src/puzzles');
@@ -66,6 +66,11 @@ Range (pick one):
                           data/puzzles.json - no need to pass --address too.
   --start <hex>         Range start, hex (with --end)
   --end <hex>           Range end, hex (with --start)
+  (neither, with --mode random)  Defaults to the entire valid keyspace - a
+                          target address reveals nothing about where its
+                          private key sits, so a random search against your
+                          own list has no meaningful range to derive; see
+                          REALITY CHECK below before expecting this to work.
 
 Target (required with --start/--end; optional with --puzzle, which fills
 this in automatically unless you override it). Supports P2PKH ("1...") and
@@ -83,12 +88,19 @@ is of a script, not a pubkey, so it's never reachable this way) or taproot
                           are just skipped and counted, since most lines in
                           a large third-party list (e.g. a funded-addresses
                           dump like addresses.loyce.club) will legitimately
-                          be a type this tool can't search for. Not usable
-                          with --gpu-device (BitCrack takes one target address
-                          at a time - copy the one you want into --address).
+                          be a type this tool can't search for. Works with
+                          --gpu-device too (see GPU support below), though
+                          BitCrack's GPU search only ever matches legacy
+                          P2PKH ("1...") addresses from it - bech32/P2SH/
+                          taproot entries are usable on CPU only.
 
 Options:
-  --mode <sequential|random>   Search strategy (default: sequential)
+  --mode <sequential|random>   Search strategy (default: sequential). Random picks
+                                    a private key at random per attempt instead of
+                                    walking the range in order - runs standalone on
+                                    this one machine even with Supabase configured
+                                    (see "Distributed mode" below), and isn't usable
+                                    with --gpu-device.
   --workers <n>                 Worker threads (default: all CPU cores = ${os.cpus().length})
   --checkpoint <path>            Checkpoint file (default: ./checkpoint.<puzzle-or-range>.json)
   --resume                       Fail loudly if no checkpoint is found (otherwise optional -
@@ -130,7 +142,10 @@ Distributed mode (multiple machines on the same puzzle):
   Configure Supabase (config/local.json, or SUPABASE_URL/SUPABASE_KEY env
   vars - the service_role/secret key, see sql/schema.sql) to coordinate with
   other machines via a shared Postgres work queue instead of a local
-  checkpoint file. Only for --mode sequential;
+  checkpoint file. --mode random always runs standalone on this one machine
+  instead, even with Supabase configured - a shared run's whole purpose is
+  dividing a range into fixed zones to claim, which random sampling has
+  nothing like to coordinate.
   --resume/--fresh/--reshard/--no-rotate/--checkpoint don't apply (the DB is
   the single source of truth for progress, shared by every machine pointed
   at it). Every machine just runs the same command - whichever gets there
@@ -174,7 +189,13 @@ GPU support (via BitCrack, https://github.com/brichard19/BitCrack):
   CUDA Toolkit, targeting your GPU's compute capability) and point this
   tool at the built cuBitCrack.exe. GPU workers only run in distributed
   mode (they need a shared Supabase run to claim zones from) and only
-  search a plain --address (not --hash160 - BitCrack takes real addresses).
+  search real address text - --address and/or --address-file both work
+  (one or many addresses; BitCrack's own -i file support is used under the
+  hood), but not a raw --hash160, since there's no address text to give it.
+  Only legacy P2PKH ("1...") addresses are ever matched on GPU - BitCrack's
+  binary itself doesn't recognize bech32/P2SH/taproot address text, so
+  those are filtered out before the search starts (a startup line reports
+  how many targets were usable vs. skipped).
   --list-gpus                     List detected NVIDIA GPUs (id, name) and exit.
                                     Needs only the NVIDIA driver, not CUDA/BitCrack.
   --gpu-device <id>                Use this GPU for the search (repeatable for
@@ -344,6 +365,15 @@ function resolveRangeAndLabel(args) {
     if (start > end) throw new Error('--start must be <= --end');
     return { start, end, label: args.runId || `range_${args.start.replace(/^0x/i, '')}_${args.end.replace(/^0x/i, '')}` };
   }
+  // Random/lottery mode has no bounded range to derive from a target list
+  // (an address reveals nothing about where its private key sits in the
+  // keyspace) - so with no explicit --puzzle/--start/--end, default to
+  // scanning the entire valid keyspace rather than requiring the caller to
+  // spell out secp256k1's group order by hand.
+  if (args.mode === 'random') {
+    const { start, end } = fullKeyspaceRange();
+    return { start, end, label: args.runId || 'full-keyspace-random' };
+  }
   throw new Error('Provide either --puzzle <n> or both --start and --end. Run with --help for usage.');
 }
 
@@ -464,30 +494,47 @@ async function main() {
 
   const { start, end, label } = resolveRangeAndLabel(args);
   autofillPuzzleTarget(args);
-  const targetSet = buildTargetSet({ addresses: args.addresses, hash160s: args.hash160s });
+  if (args.addressFile && !fs.existsSync(args.addressFile)) {
+    throw new Error(`--address-file "${args.addressFile}" doesn't exist.`);
+  }
   if (args.addressFile) {
-    if (!fs.existsSync(args.addressFile)) {
-      throw new Error(`--address-file "${args.addressFile}" doesn't exist.`);
-    }
-    const fromFile = await parseAddressFile(args.addressFile);
-    for (const h of fromFile.hash160s) targetSet.add(h);
+    // Reading/validating is fast (one streaming pass), but sorting a truly
+    // huge list (tens of millions of entries) is genuinely slow - measured
+    // ~10 minutes for 45 million on real hardware - and prints nothing
+    // while it happens, which would otherwise look exactly like a hang.
+    // Only a first-time cost per file, though - see target.js's cache.
+    console.log(`Reading and indexing ${args.addressFile} - a very large list can take several minutes the first time (cached afterward)...`);
+  }
+  const { index: targetIndex, skipped: addressFileSkipped, fromCache } = await buildTargetIndex({
+    addresses: args.addresses,
+    hash160s: args.hash160s,
+    addressFile: args.addressFile
+  });
+  if (args.addressFile) {
     console.log(
-      `Loaded ${fromFile.hash160s.size} target${fromFile.hash160s.size === 1 ? '' : 's'} from ${args.addressFile}` +
-      (fromFile.skipped > 0 ? ` (${fromFile.skipped} line(s) skipped - blank, or an unsupported address type like P2SH/taproot)` : '')
+      `Loaded targets from ${args.addressFile}: ${targetIndex.count} unique target(s) total` +
+      (fromCache ? ' (from cache)' : addressFileSkipped > 0 ? ` (${addressFileSkipped} line(s) skipped - blank, or an unsupported address type like P2SH/taproot)` : '')
     );
   }
-  if (targetSet.size === 0) {
+  if (targetIndex.count === 0) {
     throw new Error('No target address, hash160, or --address-file provided.');
   }
-  const targetHash160s = Array.from(targetSet);
 
   const supabaseConfig = localConfig.resolveSupabase();
-  const distributedConfig = supabaseConfig ? { url: supabaseConfig.url, key: supabaseConfig.key } : null;
+  let distributedConfig = supabaseConfig ? { url: supabaseConfig.url, key: supabaseConfig.key } : null;
+
+  if (distributedConfig && args.mode === 'random') {
+    // A shared run's whole purpose is dividing a range into fixed chunks to
+    // claim/complete - random sampling has no such coverage to coordinate
+    // (every worker, anywhere, just keeps guessing forever), so there's
+    // nothing distributed mode would add here. Falls back to the same
+    // solo/local path a plain non-Supabase run already uses, rather than
+    // refusing to run at all.
+    console.log('Note: --mode random runs standalone on this machine (a shared/distributed run has no fixed chunks to coordinate for random sampling).');
+    distributedConfig = null;
+  }
 
   if (distributedConfig) {
-    if (args.mode !== 'sequential') {
-      throw new Error('Distributed mode (Supabase configured) only supports --mode sequential.');
-    }
     const conflicting = ['resume', 'fresh', 'reshard', 'noRotate', 'checkpointPath']
       .filter((k) => args[k]);
     if (conflicting.length > 0) {
@@ -499,18 +546,10 @@ async function main() {
   }
 
   let bitcrackPath;
+  let gpuTargetsFile;
   if (args.gpuDeviceIds.length > 0) {
     if (!distributedConfig) {
       throw new Error('--gpu-device requires distributed mode (Supabase configured) - GPU workers claim zones from the shared run, they don\'t do a standalone local search.');
-    }
-    if (args.addresses.length === 0) {
-      throw new Error('--gpu-device requires a plain --address target (or --puzzle, which fills one in) - BitCrack searches real addresses, not raw --hash160 values.');
-    }
-    if (args.addresses.length > 1) {
-      throw new Error('--gpu-device only supports one --address at a time - BitCrack takes a single target per run. Drop the extras, or search them via CPU instead (no --gpu-device).');
-    }
-    if (args.addressFile) {
-      throw new Error('--gpu-device doesn\'t support --address-file - bulk lists are CPU-only for now. Copy the one address you want into --address instead.');
     }
     bitcrackPath = args.bitcrackPath || localConfig.resolveBitcrackPath();
     if (!bitcrackPath) {
@@ -519,6 +558,25 @@ async function main() {
     if (!fs.existsSync(bitcrackPath)) {
       throw new Error(`--bitcrack-path "${bitcrackPath}" doesn't exist. Build BitCrack first (see --help).`);
     }
+    // BitCrack's own GPU binary reads targets as address text via -i FILE
+    // (one per line, and it tolerates/reports bad lines itself) - so a
+    // loaded --address-file or several --address values now work on GPU
+    // too, not just a single manual --address. It only ever recognizes
+    // legacy P2PKH ("1...") address text though, so bech32/P2SH/taproot
+    // entries (fine for CPU, which matches on hash160 directly) and raw
+    // --hash160 values (no address text to give it) are filtered out here.
+    gpuTargetsFile = path.join(os.tmpdir(), `bitcrack2-gpu-targets-${label}-${process.pid}.txt`);
+    const { written: gpuTargetCount, skipped: gpuTargetsSkipped } = await writeGpuAddressFile(
+      { addresses: args.addresses, addressFile: args.addressFile },
+      gpuTargetsFile
+    );
+    if (gpuTargetCount === 0) {
+      throw new Error('--gpu-device found no usable target address - BitCrack\'s GPU search only supports legacy P2PKH ("1...") addresses, not bech32/P2SH/taproot addresses or raw --hash160 values. Provide at least one --address or --address-file entry of that type.');
+    }
+    console.log(
+      `GPU targets: ${gpuTargetCount} legacy P2PKH address(es) usable by BitCrack` +
+      (gpuTargetsSkipped > 0 ? ` (${gpuTargetsSkipped} skipped - bech32/P2SH/taproot/hash160, which BitCrack's GPU search can't use)` : '')
+    );
   }
 
   const checkpointPath = args.checkpointPath || checkpoint.defaultPathFor(label);
@@ -528,12 +586,17 @@ async function main() {
   let pivot;
 
   if (distributedConfig) {
+    // Capped, not the full list - target_hash160s is purely informational
+    // (nothing in the schema reads it back for actual coordination logic;
+    // zone claiming only cares about the key range), and a real bulk
+    // --address-file list can be tens of millions of entries - far too
+    // many to usefully store in a database column.
     await distributed.ensureRun(distributedConfig, {
       id: label,
       start,
       end,
       chunkSize: args.chunkSize,
-      targetHash160s
+      targetHash160s: targetIndex.toHexArray(20)
     });
     const workerCount = args.workers !== undefined ? args.workers : os.cpus().length;
     workerRanges = Array.from({ length: workerCount }, () => ({ distributed: true }));
@@ -675,7 +738,7 @@ async function main() {
   }
 
   console.log(`Range: 0x${start.toString(16)} - 0x${end.toString(16)} (${(end - start + 1n).toString()} keys)`);
-  console.log(`Mode: ${args.mode}, CPU workers: ${workerRanges.length}, GPU workers: ${args.gpuDeviceIds.length}, targets: ${targetHash160s.length}`);
+  console.log(`Mode: ${args.mode}, CPU workers: ${workerRanges.length}, GPU workers: ${args.gpuDeviceIds.length}, targets: ${targetIndex.count}`);
   console.log(distributedConfig ? `Coordination: distributed (Supabase run "${label}", worker id "${workerIdBase}", config via ${supabaseConfig.source})` : `Checkpoint: ${checkpointPath}`);
   console.log(`Discord log alerts: ${webhookUrl ? `enabled (via ${webhookSource})` : 'disabled (set --discord-webhook, config/local.json, or DISCORD_WEBHOOK_URL to enable)'}`);
   console.log(`Discord solved alerts: ${solvedWebhookUrl ? `enabled (via ${solvedWebhookSource})` : 'disabled'}`);
@@ -922,6 +985,9 @@ async function main() {
             console.log('Range exhausted (or stopped) with no match found.');
           }
         }
+        if (gpuTargetsFile) {
+          try { fs.unlinkSync(gpuTargetsFile); } catch (_) { /* already gone, or never created - fine */ }
+        }
         // Wait for any in-flight Discord alerts (a match, above all) - exit()
         // aborts pending I/O, and a 10s worst case here is a fine trade for
         // not silently losing the one alert that matters most.
@@ -930,6 +996,10 @@ async function main() {
     });
   }
 
+  // Built once, shared by reference (via SharedArrayBuffer) across every
+  // CPU worker below - not cloned per worker, which matters once a target
+  // list runs into the tens of millions of entries (see targetIndex.js).
+  const targetIndexShareable = targetIndex.toShareable();
   workerRanges.forEach((range, workerId) => {
     const workerData = distributedConfig
       ? {
@@ -940,7 +1010,7 @@ async function main() {
           runId: label,
           workerIdString: `${workerIdBase}-${workerId}`,
           leaseSeconds: args.leaseSeconds,
-          targetHash160s,
+          targetIndexShareable,
           reportIntervalMs: args.reportIntervalMs
         }
       : {
@@ -949,7 +1019,7 @@ async function main() {
           parts: range.parts.map((p) => ({ from: p.from.toString(), to: p.to.toString() })),
           current: range.current.toString(),
           mode: args.mode,
-          targetHash160s,
+          targetIndexShareable,
           reportIntervalMs: args.reportIntervalMs
         };
     const worker = new Worker(path.join(__dirname, '..', 'src', 'worker.js'), { workerData });
@@ -974,7 +1044,7 @@ async function main() {
         reportIntervalMs: args.reportIntervalMs,
         bitcrackPath,
         gpuDeviceId,
-        targetAddress: args.addresses[0],
+        targetsFile: gpuTargetsFile,
         workDir: process.cwd()
       }
     });

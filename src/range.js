@@ -1,5 +1,15 @@
 'use strict';
 
+// secp256k1's group order - every valid private key is in [1, ORDER - 1].
+// Used as the default range for a "search everything" random/lottery run
+// (--mode random with no --puzzle/--start/--end given) - not 2^256 - 1,
+// which is very slightly past the last valid key.
+const SECP256K1_ORDER = 0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEBAAEDCE6AF48A03BBFD25E8CD0364141n;
+
+function fullKeyspaceRange() {
+  return { start: 1n, end: SECP256K1_ORDER - 1n };
+}
+
 // Puzzle N covers private keys [2^(N-1), 2^N - 1].
 function rangeForPuzzle(n) {
   const puzzleNum = BigInt(n);
@@ -62,5 +72,6 @@ module.exports = {
   rangeForPuzzle,
   parseHexBigInt,
   splitRange,
-  rotatedSegments
+  rotatedSegments,
+  fullKeyspaceRange
 };
