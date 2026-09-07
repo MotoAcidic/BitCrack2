@@ -469,7 +469,7 @@ async function main() {
     if (!fs.existsSync(args.addressFile)) {
       throw new Error(`--address-file "${args.addressFile}" doesn't exist.`);
     }
-    const fromFile = parseAddressFile(args.addressFile);
+    const fromFile = await parseAddressFile(args.addressFile);
     for (const h of fromFile.hash160s) targetSet.add(h);
     console.log(
       `Loaded ${fromFile.hash160s.size} target${fromFile.hash160s.size === 1 ? '' : 's'} from ${args.addressFile}` +

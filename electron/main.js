@@ -71,7 +71,7 @@ ipcMain.handle('pick-address-file', async () => {
   });
   if (result.canceled || result.filePaths.length === 0) return null;
   const filePath = result.filePaths[0];
-  const parsed = parseAddressFile(filePath);
+  const parsed = await parseAddressFile(filePath);
   return { filePath, count: parsed.hash160s.size, skipped: parsed.skipped };
 });
 

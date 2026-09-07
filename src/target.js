@@ -1,6 +1,7 @@
 'use strict';
 
 const fs = require('fs');
+const readline = require('readline');
 const keys = require('./keys');
 const { segwitV0P2WPKHToHash160 } = require('./bech32');
 
@@ -48,29 +49,39 @@ function buildTargetSet({ addresses = [], hash160s = [] }) {
 }
 
 // Same address-type support as buildTargetSet, but lenient - for a bulk
-// third-party list (e.g. a "funded addresses" dump) where most lines will
-// legitimately be a type this tool can't search for (P2SH, taproot), and
-// the whole load shouldn't fail just because of that. Each non-empty line's
-// first whitespace/comma-separated token is treated as the address (some
-// such lists append a balance after it) - returns the matched hash160s plus
-// how many lines were skipped, rather than throwing.
+// third-party list (e.g. a "funded addresses" dump, potentially gigabytes
+// and tens of millions of lines - addresses.loyce.club's full dumps are
+// this size in practice) where most lines will legitimately be a type this
+// tool can't search for (P2SH, taproot), and the whole load shouldn't fail
+// just because of that. Each non-empty line's first whitespace/comma-
+// separated token is treated as the address (some such lists append a
+// balance after it) - returns the matched hash160s plus how many lines
+// were skipped, rather than throwing.
+//
+// Streamed line-by-line rather than fs.readFileSync().split() - reading a
+// multi-GB file into one JS string (then splitting it into a second huge
+// array, then a third array of matched addresses that nothing even used)
+// is exactly what crashed the app on a real 1.6GB list: 3+ copies of the
+// file's content alive in memory at once was enough to blow well past
+// Node's heap limit. Streaming holds only the current line at a time.
 function parseAddressFile(filePath) {
-  const lines = fs.readFileSync(filePath, 'utf8').split(/\r?\n/);
-  const hash160s = new Set();
-  const addresses = [];
-  let skipped = 0;
-  for (const line of lines) {
-    const token = line.trim().split(/[\s,]+/)[0];
-    if (!token) continue;
-    const hash160 = addressToHash160OrNull(token);
-    if (hash160) {
-      hash160s.add(hash160);
-      addresses.push(token);
-    } else {
-      skipped++;
-    }
-  }
-  return { hash160s, addresses, skipped };
+  return new Promise((resolve, reject) => {
+    const hash160s = new Set();
+    let skipped = 0;
+    const rl = readline.createInterface({
+      input: fs.createReadStream(filePath),
+      crlfDelay: Infinity
+    });
+    rl.on('line', (line) => {
+      const token = line.trim().split(/[\s,]+/)[0];
+      if (!token) return;
+      const hash160 = addressToHash160OrNull(token);
+      if (hash160) hash160s.add(hash160);
+      else skipped++;
+    });
+    rl.on('close', () => resolve({ hash160s, skipped }));
+    rl.on('error', reject);
+  });
 }
 
 module.exports = { buildTargetSet, parseAddressFile, addressToHash160OrNull };
