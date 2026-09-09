@@ -93,6 +93,28 @@ function completeChunk(config, claimId, workerId) {
   return rpc(config, 'complete_chunk', { p_claim_id: claimId, p_worker_id: workerId });
 }
 
+// Batch version of claimNextChunk - hands out up to batchZones zones from
+// the SAME zone-index space claimNextChunk uses (same run, same claims
+// table), not a separate pool. Returns an array of { claimId, from, to }
+// (BigInt from/to), possibly fewer than batchZones, possibly non-
+// contiguous (see sql/schema.sql's claim_next_batch) - callers must sort
+// and group by adjacency rather than assuming the array is one span; see
+// gpuWorker.js's groupContiguousRanges. Empty array means nothing left to
+// claim (run solved, or fully claimed out).
+async function claimNextBatch(config, runId, workerId, leaseSeconds, batchZones) {
+  const rows = await rpc(config, 'claim_next_batch', {
+    p_run_id: runId,
+    p_worker_id: workerId,
+    p_lease_seconds: leaseSeconds,
+    p_batch_zones: batchZones
+  });
+  return (rows || []).map((row) => ({ claimId: row.claim_id, from: BigInt(row.from_key), to: BigInt(row.to_key) }));
+}
+
+function completeChunkBatch(config, claimIds, workerId) {
+  return rpc(config, 'complete_chunk_batch', { p_claim_ids: claimIds, p_worker_id: workerId });
+}
+
 // Returns true only if this call is the one that actually flipped the flag
 // (i.e. this machine/process is the authoritative first finder).
 async function markSolved(config, runId, workerId) {
@@ -122,4 +144,14 @@ function checkInContributor(config, workerId, runId, payoutAddress) {
   return rpc(config, 'check_in_contributor', { p_worker_id: workerId, p_run_id: runId, p_payout_address: payoutAddress || null });
 }
 
-module.exports = { ensureRun, getRun, claimNextChunk, completeChunk, markSolved, getProgress, checkInContributor };
+module.exports = {
+  ensureRun,
+  getRun,
+  claimNextChunk,
+  completeChunk,
+  claimNextBatch,
+  completeChunkBatch,
+  markSolved,
+  getProgress,
+  checkInContributor
+};

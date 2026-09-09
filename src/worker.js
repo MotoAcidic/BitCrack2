@@ -180,19 +180,25 @@ async function runDistributed() {
   // and, worse, an instant burst that blows through Discord's rate limit.
 
   while (!stopRequested) {
-    let claim;
+    let claims;
     try {
-      claim = await distributed.claimNextChunk(config, runId, workerIdString, leaseSeconds);
+      // Requests a batch of exactly 1 - same RPC a GPU worker uses to
+      // claim many zones at once (see gpuWorker.js), just asking for the
+      // smallest possible batch. Drawing from the identical zone-index
+      // space either way is what guarantees a CPU worker and a GPU worker
+      // on the same run can never be handed overlapping keys.
+      claims = await distributed.claimNextBatch(config, runId, workerIdString, leaseSeconds, 1);
     } catch (err) {
       parentPort.postMessage({ type: 'distributed-error', workerId, message: `claim failed: ${err.message}` });
       await sleep(5000);
       continue;
     }
 
-    if (!claim) {
+    if (claims.length === 0) {
       parentPort.postMessage({ type: 'exhausted', workerId });
       return;
     }
+    const claim = claims[0];
 
     const reportState = { sinceReport: 0, lastReportAt: Date.now() };
     const outcome = await scanRange(claim.from, claim.to, reportState);
@@ -203,7 +209,7 @@ async function runDistributed() {
       reportProgress(claim.to, reportState.sinceReport);
     }
     try {
-      await distributed.completeChunk(config, claim.claimId, workerIdString);
+      await distributed.completeChunkBatch(config, [claim.claimId], workerIdString);
     } catch (err) {
       parentPort.postMessage({ type: 'distributed-error', workerId, message: `completeChunk failed: ${err.message}` });
       // Not fatal - if this keeps failing the lease will eventually expire
@@ -219,7 +225,7 @@ async function runDistributed() {
 // CPU or GPU.
 async function runGpu() {
   const config = { url: workerData.supabaseUrl, key: workerData.supabaseKey };
-  const { runId, workerIdString, leaseSeconds, bitcrackPath, gpuDeviceId, targetAddress, targetsFile, workDir } = workerData;
+  const { runId, workerIdString, leaseSeconds, batchZones, bitcrackPath, gpuDeviceId, targetAddress, targetsFile, workDir } = workerData;
 
   const outcome = await gpuWorker.runGpuDistributed({
     bitcrackPath,
@@ -227,6 +233,7 @@ async function runGpu() {
     runId,
     workerIdString,
     leaseSeconds,
+    batchZones,
     targetAddress,
     targetsFile,
     supabaseConfig: config,

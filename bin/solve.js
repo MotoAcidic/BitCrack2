@@ -18,6 +18,15 @@ const localConfig = require('../src/localConfig');
 const distributed = require('../src/distributed');
 const { listNvidiaGpus } = require('../src/gpuDetect');
 
+// A GPU worker claims this many keys' worth of zones per BitCrack
+// invocation (batched via claim_next_batch - see sql/schema.sql and
+// src/gpuWorker.js), regardless of what --chunk-size the run was actually
+// created with. A BitCrack process has real fixed per-invocation overhead
+// (CUDA context init, starting-point generation) that dominates wall-clock
+// time if the claimed range is too small - this target keeps that overhead
+// a small fraction of the time actually spent scanning.
+const GPU_TARGET_BATCH_KEYS = 2_000_000_000n;
+
 const HELP = `
 BitCrack2 - bounded-range Bitcoin puzzle key search
 
@@ -129,7 +138,8 @@ Options:
                                     Precedence: this flag > config/local.json >
                                     DISCORD_SOLVED_WEBHOOK_URL > falls back to the log
                                     webhook if nothing else is set.
-  --daily-report-interval <ms>     Discord progress-summary interval (default: 86400000 = 24h)
+  --daily-report-interval <ms>     Discord progress-summary interval (default: 36000000 = 10h;
+                                    the flag name is legacy - it isn't literally daily)
   --help                         Show this help
 
 config/local.json holds every machine-specific secret (Supabase, both
@@ -154,11 +164,11 @@ Distributed mode (multiple machines on the same puzzle):
   decorrelates from any other pool/tool also scanning this puzzle by default
   from the low end.
   --chunk-size <n>                Keys per claimed zone, decimal (default: 5000000,
-                                    sized for CPU throughput). A fast GPU tears
-                                    through that in a fraction of a second - use
-                                    something far larger (e.g. 500000000000+) when
-                                    starting a run meant for GPU workers, since
-                                    chunk size is fixed per-run at creation time.
+                                    sized for CPU throughput - leave it alone even
+                                    for a GPU-only run; GPU workers claim a BATCH
+                                    of many zones per BitCrack invocation instead
+                                    of needing a bigger zone size - see GPU support
+                                    below). Fixed forever per-run at creation time.
   --lease-seconds <n>              Seconds before an unfinished zone's claim
                                     expires and becomes reclaimable by anyone
                                     (crash recovery) (default: 600)
@@ -208,20 +218,18 @@ GPU support (via BitCrack, https://github.com/brichard19/BitCrack):
                                     vendor/bitcrack/README.md), in that order.
   --run-id <name>                  Join/create a distributed run under this name
                                     instead of the default (puzzle<N>, or
-                                    range_<start>_<end>). A run's --chunk-size is
-                                    fixed forever at whatever it was when the run
-                                    was first created - a CPU-sized chunk (the
-                                    5,000,000-key default) makes a GPU zone finish
-                                    in milliseconds, so most of the GPU's time
-                                    goes to claim/spawn overhead instead of actual
-                                    scanning, and BitCrack's own progress line
-                                    may never even print once before the zone
-                                    ends. Give GPU workers their own --run-id with
-                                    a much larger --chunk-size (e.g. 2000000000+)
-                                    so zones run long enough to matter - both
-                                    runs still cover the exact same puzzle/range,
-                                    just as two independently-coordinated pools
-                                    rather than one shared one.
+                                    range_<start>_<end>). GPU workers always join
+                                    the SAME run as CPU workers on the same
+                                    puzzle/range - never a separate one - claiming
+                                    a batch of many zones per BitCrack invocation
+                                    (so a zone finishing in milliseconds and
+                                    burning most of the GPU's time on claim/spawn
+                                    overhead isn't a problem) instead of needing
+                                    its own bigger chunk size. This is what makes
+                                    it impossible for a CPU worker and a GPU
+                                    worker on the same run to ever be handed
+                                    overlapping keys - they draw from the exact
+                                    same claims table.
 
 REALITY CHECK
   This is a lottery-odds tool: puzzle ranges above ~50 bits are far beyond
@@ -232,7 +240,7 @@ REALITY CHECK
   actual current status before investing serious time into it.
 `;
 
-const DAY_MS = 24 * 60 * 60 * 1000;
+const DAILY_REPORT_MS = 10 * 60 * 60 * 1000; // 10h, not literally daily - kept the flag name for compatibility
 
 function parseArgs(argv) {
   const args = {
@@ -240,7 +248,7 @@ function parseArgs(argv) {
     hash160s: [],
     mode: 'sequential',
     reportIntervalMs: 5000,
-    dailyReportMs: DAY_MS,
+    dailyReportMs: DAILY_REPORT_MS,
     chunkSize: 5_000_000n,
     leaseSeconds: 600,
     gpuDeviceIds: []
@@ -385,17 +393,50 @@ function formatDuration(ms) {
   return `${h}h ${m}m ${sec}s`;
 }
 
-// Puzzle ranges are astronomically large, so a plain percentage rounds to
-// "0.000000%" - fall back to scientific notation for anything that tiny.
+// Always a plain decimal percentage - never exponential notation - with at
+// least 7 digits after the decimal point. Puzzle ranges are astronomically
+// large, so a plain fixed 7 places would often round tiny-but-real progress
+// away to "0.0000000%" (indistinguishable from literally zero); when that
+// would happen, this extends further to the right until the first
+// significant digit actually shows.
 function formatPercent(numerator, denominator) {
-  if (denominator === 0n) return '0%';
+  if (denominator === 0n || numerator <= 0n) return (0).toFixed(7) + '%';
   const percent = (Number(numerator) / Number(denominator)) * 100;
-  return percent > 0 && percent < 0.0001 ? `${percent.toExponential(3)}%` : `${percent.toFixed(6)}%`;
+  const leadingZeros = Math.max(0, -Math.floor(Math.log10(percent)) - 1);
+  const decimals = Math.max(7, leadingZeros + 4);
+  return `${percent.toFixed(decimals)}%`;
 }
 
 function formatYears(years) {
   if (!Number.isFinite(years)) return 'forever';
   return years < 1000 ? years.toFixed(1) : years.toExponential(2);
+}
+
+// Comma-separated, exact, no precision loss even for astronomically large
+// BigInts (unlike converting through Number first) - toLocaleString works
+// directly on BigInt.
+function commas(n) {
+  return n.toLocaleString('en-US');
+}
+
+// Same job as formatYears, but for something meant to be read at a glance
+// in a Discord message rather than a terminal: "6.79e+8 years" forces the
+// reader to do their own exponent math, where "~679.0 million years" (or,
+// past any scale word a general audience would recognize, a comparison to
+// the age of the universe) doesn't.
+const YEAR_SCALE_WORDS = [[1e12, 'trillion'], [1e9, 'billion'], [1e6, 'million'], [1e3, 'thousand']];
+const UNIVERSE_AGE_YEARS = 13.8e9;
+function formatHumanYears(years) {
+  if (!Number.isFinite(years)) return 'forever';
+  if (years < 1) return `${(years * 365).toFixed(1)} days`;
+  if (years < 1000) return `${years.toFixed(1)} years`;
+  if (years >= UNIVERSE_AGE_YEARS * 1000) {
+    return `unfathomably long (~${(years / UNIVERSE_AGE_YEARS).toExponential(1)}x the age of the universe)`;
+  }
+  for (const [threshold, word] of YEAR_SCALE_WORDS) {
+    if (years >= threshold) return `~${(years / threshold).toFixed(1)} ${word} years`;
+  }
+  return `${Math.round(years).toLocaleString('en-US')} years`;
 }
 
 // Puzzle ranges reach 2^256 - far past Number precision - so express a huge
@@ -547,6 +588,7 @@ async function main() {
 
   let bitcrackPath;
   let gpuTargetsFile;
+  let gpuBatchZones;
   if (args.gpuDeviceIds.length > 0) {
     if (!distributedConfig) {
       throw new Error('--gpu-device requires distributed mode (Supabase configured) - GPU workers claim zones from the shared run, they don\'t do a standalone local search.');
@@ -613,6 +655,26 @@ async function main() {
       );
     } catch (err) {
       console.error(`Failed to check in with Supabase: ${err.message}`);
+    }
+
+    if (args.gpuDeviceIds.length > 0) {
+      // ensure_run's `on conflict (id) do nothing` means the chunk_size
+      // this process passed above may not be what actually got stored - if
+      // the run already existed (created by an earlier CPU or GPU worker),
+      // its original chunk_size is what's authoritative forever. GPU batch
+      // size has to be computed from the REAL stored value, not just
+      // trusted from args.chunkSize, or a GPU worker could end up claiming
+      // a wildly different amount of work than intended.
+      const run = await distributed.getRun(distributedConfig, label);
+      const actualChunkSize = BigInt(run.chunk_size);
+      // BigInt division truncates toward zero, so a chunk_size bigger than
+      // the whole target already yields 0n here - the `|| 1` covers that
+      // (and only that) case, claiming a single zone per batch instead.
+      gpuBatchZones = Number(GPU_TARGET_BATCH_KEYS / actualChunkSize) || 1;
+      console.log(
+        `GPU workers will claim ${gpuBatchZones} zone(s) at a time (${actualChunkSize} keys each, ~${(gpuBatchZones * actualChunkSize).toLocaleString()} keys/batch) ` +
+        `from the same "${label}" run CPU workers use here - not a separate run, so neither side can rescan the other's completed zones.`
+      );
     }
   } else {
     if (args.fresh && args.reshard) {
@@ -821,7 +883,14 @@ async function main() {
     const elapsedMs = Date.now() - startTime;
     const rate = elapsedMs > 0 ? Number(sessionKeysChecked) / (elapsedMs / 1000) : 0;
 
-    let progressLines;
+    // A fenced code block keeps the actual numbers monospaced/aligned in
+    // Discord (markdown-rendered like everything else in the message) so
+    // they read as a small stats table instead of a run-on sentence full
+    // of raw digit strings - that, plus comma-formatting every big number
+    // and spelling out the ETA in scale words (formatHumanYears) rather
+    // than raw scientific notation, is what actually makes this readable
+    // at a glance instead of requiring the reader to do their own math.
+    let statsBlock;
     if (distributedConfig) {
       // Shared cross-machine progress, not just this process's session stats.
       // Zone selection is random rather than a monotonic cursor, so this is
@@ -833,30 +902,38 @@ async function main() {
         const progress = await distributed.getProgress(distributedConfig, label);
         const remaining = totalRange - progress.keysClaimed;
         const yearsToFullCoverage = rate > 0 ? Number(remaining) / rate / (365.25 * 24 * 3600) : Infinity;
-        progressLines =
-          `Shared progress across all machines: ${progress.keysClaimed.toString()} / ${totalRange.toString()} keys claimed across ${progress.zonesClaimed} zones (${progress.zonesDone} fully done) (${formatPercent(progress.keysClaimed, totalRange)})\n` +
-          `This machine's rate: ~${rate.toFixed(0)} keys/sec. At that rate alone, full coverage would be ~${formatYears(yearsToFullCoverage)} years away (other machines help too).`;
+        statsBlock =
+          `Keys scanned:  ${commas(progress.keysClaimed)}\n` +
+          `Total in range: ${commas(totalRange)}\n` +
+          `Percent done:  ${formatPercent(progress.keysClaimed, totalRange)}\n` +
+          `Zones:         ${commas(progress.zonesClaimed)} claimed, ${commas(progress.zonesDone)} fully done\n\n` +
+          `This machine's rate: ~${commas(Math.round(rate))} keys/sec\n` +
+          `ETA at that rate alone: ${formatHumanYears(yearsToFullCoverage)}\n` +
+          `(other machines searching this run make the real ETA shorter)`;
       } catch (err) {
-        progressLines = `(Couldn't fetch shared progress: ${err.message})`;
+        statsBlock = `(Couldn't fetch shared progress: ${err.message})`;
       }
     } else if (args.mode === 'sequential') {
       const { totalChecked, totalRange } = computeCumulativeProgress();
       const remaining = totalRange - totalChecked;
       const yearsToFullCoverage = rate > 0 ? Number(remaining) / rate / (365.25 * 24 * 3600) : Infinity;
-      progressLines =
-        `Progress: ${totalChecked.toString()} / ${totalRange.toString()} keys checked (${formatPercent(totalChecked, totalRange)})\n` +
-        `At this rate (~${rate.toFixed(0)} keys/sec), full coverage of the range is ~${formatYears(yearsToFullCoverage)} years away.`;
+      statsBlock =
+        `Keys checked:  ${commas(totalChecked)}\n` +
+        `Total in range: ${commas(totalRange)}\n` +
+        `Percent done:  ${formatPercent(totalChecked, totalRange)}\n\n` +
+        `Rate:          ~${commas(Math.round(rate))} keys/sec\n` +
+        `ETA:           ${formatHumanYears(yearsToFullCoverage)}`;
     } else {
-      progressLines =
-        `Checked ${sessionKeysChecked.toString()} random samples this run (~${rate.toFixed(0)} keys/sec).\n` +
-        `Random mode has no fixed end point / exact resume, so there's no "% of range" to report.`;
+      statsBlock =
+        `Random samples checked this run: ${commas(sessionKeysChecked)}\n` +
+        `Rate:          ~${commas(Math.round(rate))} keys/sec\n\n` +
+        `(random mode has no fixed end point, so there's no "% of range" to report)`;
     }
 
     alert(
-      `Daily report - ${label} on ${os.hostname()}\n` +
-      `Running for ${formatDuration(elapsedMs)}.\n` +
-      `${progressLines}\n` +
-      `No match yet.`
+      `📊 **Progress report — ${label}** (host: ${os.hostname()})\n` +
+      `Running for **${formatDuration(elapsedMs)}** — no match yet.\n` +
+      '```\n' + statsBlock + '\n```'
     );
   }
 
@@ -929,7 +1006,7 @@ async function main() {
   alert(
     `Started searching ${label} on ${os.hostname()}: ${(end - start + 1n).toString()} keys, ` +
     `${workerRanges.length} CPU + ${args.gpuDeviceIds.length} GPU workers, mode=${args.mode}. ` +
-    `Daily reports every ${formatDuration(args.dailyReportMs)}.`
+    `Progress reports every ${formatDuration(args.dailyReportMs)}.`
   );
 
   function attachWorkerHandlers(worker, workerId) {
@@ -1027,8 +1104,11 @@ async function main() {
   });
 
   // One worker per selected GPU, numbered after the CPU workers so IDs in
-  // logs/alerts are unambiguous. Each independently claims/scans/completes
-  // zones from the same shared run via BitCrack - see src/gpuWorker.js.
+  // logs/alerts are unambiguous. Joins the exact same run/claims table as
+  // the CPU workers above (same `label`, same chunk_size) - not a separate
+  // run - claiming a batch of gpuBatchZones zones at a time so a GPU
+  // worker and a CPU worker on this puzzle can never be handed overlapping
+  // keys. See src/gpuWorker.js.
   args.gpuDeviceIds.forEach((gpuDeviceId, i) => {
     const workerId = workerRanges.length + i;
     const worker = new Worker(path.join(__dirname, '..', 'src', 'worker.js'), {
@@ -1041,6 +1121,7 @@ async function main() {
         runId: label,
         workerIdString: `${workerIdBase}-gpu${gpuDeviceId}`,
         leaseSeconds: args.leaseSeconds,
+        batchZones: gpuBatchZones,
         reportIntervalMs: args.reportIntervalMs,
         bitcrackPath,
         gpuDeviceId,

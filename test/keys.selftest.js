@@ -18,6 +18,7 @@ const { TargetIndex, TargetIndexBuilder } = require('../src/targetIndex');
 const { segwitV0P2WPKHToHash160 } = require('../src/bech32');
 const { getPuzzle } = require('../src/puzzles');
 const checkpoint = require('../src/checkpoint');
+const { groupContiguousRanges } = require('../src/gpuWorker');
 
 // Async so a test can `await` (buildTargetIndex is async - it can stream a
 // file) without every other, purely-synchronous test needing to change -
@@ -186,6 +187,35 @@ async function main() {
       fs.rmSync(tmpAddrFile, { force: true });
       fs.rmSync(outPath, { force: true });
     }
+  });
+
+  await test('groupContiguousRanges merges adjacent zones (out of order) into one span', () => {
+    const rows = [
+      { claimId: 3, from: 20n, to: 29n },
+      { claimId: 1, from: 0n, to: 9n },
+      { claimId: 2, from: 10n, to: 19n }
+    ];
+    const groups = groupContiguousRanges(rows);
+    assert.strictEqual(groups.length, 1, 'three back-to-back zones should merge into a single contiguous span');
+    assert.deepStrictEqual(groups[0], { from: 0n, to: 29n, claimIds: [1, 2, 3] });
+  });
+
+  await test('groupContiguousRanges keeps a gap as two separate spans', () => {
+    const rows = [
+      { claimId: 1, from: 0n, to: 9n },
+      { claimId: 2, from: 10n, to: 19n },
+      // gap: zone [20,29] isn't in this batch (e.g. claimed by someone else)
+      { claimId: 3, from: 30n, to: 39n }
+    ];
+    const groups = groupContiguousRanges(rows);
+    assert.strictEqual(groups.length, 2, 'a gap between zones must not be merged into one BitCrack range - that would scan/complete keys this worker never actually claimed');
+    assert.deepStrictEqual(groups[0], { from: 0n, to: 19n, claimIds: [1, 2] });
+    assert.deepStrictEqual(groups[1], { from: 30n, to: 39n, claimIds: [3] });
+  });
+
+  await test('groupContiguousRanges handles a single reclaimed zone and an empty batch', () => {
+    assert.deepStrictEqual(groupContiguousRanges([{ claimId: 7, from: 100n, to: 104n }]), [{ from: 100n, to: 104n, claimIds: [7] }]);
+    assert.deepStrictEqual(groupContiguousRanges([]), []);
   });
 
   await test('fullKeyspaceRange spans every valid secp256k1 private key', () => {

@@ -68,7 +68,7 @@ Options:
 - `--reshard` - when resuming, redistribute the checkpoint's remaining (not yet scanned) work across a new `--workers` count, instead of keeping whatever count it was saved with. Use this after moving to a machine with a different core count. Requires both an existing checkpoint and `--workers`.
 - `--report-interval <ms>` - progress print / checkpoint-save interval (default: `5000`)
 - `--discord-webhook <url>` - Discord webhook to notify on a match or a worker crash (or set `DISCORD_WEBHOOK_URL` instead, so the URL isn't in shell history/process listings)
-- `--daily-report-interval <ms>` - Discord progress-summary interval (default: `86400000` = 24h)
+- `--daily-report-interval <ms>` - Discord progress-summary interval (default: `36000000` = 10h; the flag name is legacy, it isn't literally daily)
 
 **Sequential mode** (default) splits the range into one contiguous chunk per
 worker and walks each chunk key-by-key using incremental EC point addition
@@ -173,10 +173,10 @@ purpose is dividing a range into fixed zones to claim, and random sampling
 has nothing like that to coordinate (every worker, anywhere, just keeps
 guessing forever). Extra flags:
 
-- `--chunk-size <n>` - keys per zone, decimal (default `5000000`, sized for CPU throughput)
+- `--chunk-size <n>` - keys per zone, decimal (default `5000000`, sized for CPU throughput - leave it alone even for a GPU-only run, see below)
 - `--lease-seconds <n>` - seconds before an unfinished zone's claim expires and becomes reclaimable (default `600`)
 - `--worker-id <name>` - identifies this machine in the database (default `<hostname>-<pid>`)
-- `--run-id <name>` - join/create a run under this name instead of the default (`puzzle<N>` or `range_<start>_<end>`). A run's `--chunk-size` is fixed forever at whatever it was when the run was first created, so a GPU worker joining the same run as existing CPU workers is stuck with a CPU-sized chunk - each GPU zone finishes in milliseconds, so nearly all its time goes to claim/spawn overhead instead of scanning, and BitCrack's own progress line may never print even once before the zone ends (this looks exactly like the GPU doing nothing, even though it's genuinely working - verified against real hardware). Give GPU workers their own `--run-id` (e.g. `puzzle71-gpu`) with a much larger `--chunk-size` (`2000000000`+) so zones actually run long enough to matter. Both runs still cover the same puzzle/range - they just don't share zone claims with each other, the same way two independent outside pools wouldn't. The GUI does this automatically for you whenever a GPU is selected.
+- `--run-id <name>` - join/create a run under this name instead of the default (`puzzle<N>` or `range_<start>_<end>`). GPU workers always join the exact same run as CPU workers on the same puzzle/range - **never** a separate one - and claim a *batch* of many zones per BitCrack invocation instead of needing their own bigger chunk size (`claim_next_batch` in [sql/schema.sql](sql/schema.sql); see "GPU support" below for the mechanics). This is what makes it impossible for a CPU worker and a GPU worker on the same run to ever be handed overlapping keys - they draw from the exact same claims table, whatever chunk size it was created with. (An earlier version of this tool gave GPU workers their own separate run with a much bigger chunk size instead - efficient, but meant CPU and GPU pools had zero visibility into each other's completed work and could genuinely rescan the same keys. If you're upgrading from that version, be aware that any work already done under an old `<run>-gpu` run stays exactly where it is - it doesn't retroactively merge with the main run - but everything scanned going forward is coordinated correctly.)
 - `--payout-address <address>` - your own BTC address, so the run owner knows where to send a reward if your machine finds the match. Optional and unverified (just a label) - not sensitive, so it reaches Supabase and (if found) the solved-webhook alert same as everything else here. Never touches the actual private key, which always stays local in `found.txt`.
 
 **Who's working on what:** every distributed worker (CPU or GPU) checks in with a `contributors` table on startup, regardless of whether `--payout-address` was given - that's what makes a worker_id you don't recognize (e.g. in `solved_by`) something you can actually look up instead of a dead end. As the owner, query it directly in the Supabase SQL editor (needs your secret/service_role key - see the comments next to `check_in_contributor` in [sql/schema.sql](sql/schema.sql)):
@@ -190,8 +190,12 @@ select worker_id, current_run_id, payout_address, last_seen_at from contributors
 CPU search alone is a lottery-odds tool (see [Reality check](#reality-check)
 above); a GPU is dramatically faster. GPU workers wrap the real
 [BitCrack](https://github.com/brichard19/BitCrack) CUDA/OpenCL tool as a
-subprocess and only run in distributed mode (they claim zones from a shared
-Supabase run, same as CPU workers):
+subprocess and only run in distributed mode, joining the **exact same run**
+CPU workers on the same puzzle/range use - not a separate one - by claiming
+a batch of many small zones per BitCrack invocation instead of needing a
+bigger zone size of their own. That's what guarantees a CPU worker and a
+GPU worker can never be handed overlapping keys: they draw from the same
+claims table regardless of which one is faster.
 
 ```bash
 node bin/solve.js --puzzle 71 --gpu-device 0 --bitcrack-path "C:\path\to\cuBitCrack.exe"
@@ -403,8 +407,8 @@ One webhook pair covers every puzzle/range you ever run - there's no per-puzzle 
 
 You get four kinds of log-webhook messages, plus the one solved-webhook message:
 
-- **Started** - once, at launch, so you immediately know the webhook is wired up correctly (rather than finding out it's broken 24 hours later) - includes the worker count, so there's no need for a separate per-worker message (which, at high worker counts, would burst past Discord's rate limit right at startup - not a hypothetical, this is exactly what an earlier version of this did).
-- **Daily report** - every `--daily-report-interval` (default 24h): elapsed time, keys/sec, cumulative progress through the range (shared cross-machine progress in distributed mode), and - honestly - the rough number of years full coverage would take at the current rate.
+- **Started** - once, at launch, so you immediately know the webhook is wired up correctly (rather than finding out it's broken hours later) - includes the worker count, so there's no need for a separate per-worker message (which, at high worker counts, would burst past Discord's rate limit right at startup - not a hypothetical, this is exactly what an earlier version of this did).
+- **Progress report** - every `--daily-report-interval` (default `36000000` = 10h; the flag name is legacy, it isn't literally daily): elapsed time, keys/sec, cumulative progress through the range (shared cross-machine progress in distributed mode), and the estimated time to full coverage at the current rate. Formatted as a small monospace stats block (comma-separated exact numbers, plus the ETA spelled out in scale words like "~678.7 million years" instead of raw scientific notation) so it's readable at a glance in Discord rather than a wall of run-on digits.
 - **Worker crashed** - if a worker thread dies unexpectedly, so you know you're running on fewer cores than you think.
 - **MATCH FOUND** (solved webhook) - immediately, if a target is ever hit, clearly naming which puzzle/range was solved. The Discord message deliberately does **not** include the private key/WIF - those stay local in `found.txt` only, since a webhook is a third party and a key controlling real BTC shouldn't transit it if avoidable. The alert just tells you to go check `found.txt` on that machine.
 

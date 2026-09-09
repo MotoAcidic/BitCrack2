@@ -32,6 +32,16 @@
 -- anything distributed - keep it in config/local.json or an env var only.
 -- The private key of a found puzzle is never written here; only a solved
 -- flag and which machine found it.
+--
+-- claim_next_chunk/complete_chunk (single zone) and claim_next_batch/
+-- complete_chunk_batch (up to N zones, contiguous when possible) both stay
+-- defined - the current codebase (bin/solve.js) always uses the batch
+-- versions now (CPU workers just request a batch of 1), but the single-zone
+-- versions are kept so an already-deployed older build of this tool
+-- doesn't break against an updated database. Both draw from the exact same
+-- claims table/zone-index space per run, so CPU and GPU workers - and old
+-- and new builds - can never be handed overlapping keys on the same run,
+-- regardless of which pair of functions each one happens to call.
 
 create table if not exists puzzle_runs (
   id text primary key,                    -- e.g. 'puzzle71' or 'range_<start>_<end>'
@@ -258,6 +268,164 @@ as $$
   where id = p_claim_id and claimed_by = p_worker_id and status = 'active';
 $$;
 
+-- GPU-oriented version of claim_next_chunk: hands out up to p_batch_zones
+-- zones from the SAME zone-index space (same run_id, same claims table,
+-- same chunk_size) instead of a single one - lets a GPU worker get one big
+-- contiguous range per BitCrack invocation (worth doing since a BitCrack
+-- process has real fixed per-invocation overhead - CUDA context init,
+-- starting-point generation - that dominates wall-clock time if the
+-- claimed range is too small) while still claiming from literally the same
+-- table a CPU worker on the same run does. This is what makes CPU and GPU
+-- workers on one run mutually exclusive by construction (the
+-- unique(run_id, zone_index) constraint), instead of the earlier approach
+-- of giving GPU workers their own separate run with a much bigger
+-- chunk_size - that made each GPU zone efficient to scan, but meant CPU and
+-- GPU pools had zero visibility into each other's completed work and could
+-- genuinely rescan the same keys. See bin/solve.js/src/gpuWorker.js.
+--
+-- Reclaim priority is identical to claim_next_chunk and deliberately stays
+-- single-zone even here (returns just one row when it applies) - crash
+-- recovery doesn't need batching, and keeping it single-zone keeps the
+-- redo cost cheap after a crash, same as it always has been.
+--
+-- The fresh-claim path first tries a contiguous block: pick a random start
+-- and insert p_batch_zones consecutive zone_index rows as ONE statement -
+-- a multi-row INSERT is atomic as a whole in Postgres, so any single
+-- collision anywhere in the block rolls back the entire attempt rather
+-- than leaving a partial block claimed, and it's retried with a new random
+-- start. If that fails 20 times in a row - unrealistic for any real
+-- puzzle-sized range, only reachable when a small/test range's zone space
+-- is nearly fully claimed - falls back to claiming whatever individual
+-- free zones it can find one at a time, up to p_batch_zones of them
+-- (possibly fewer, possibly non-contiguous). Callers must not assume the
+-- returned rows form one contiguous span - see gpuWorker.js's
+-- groupContiguousRanges, which sorts and groups them before deciding how
+-- many BitCrack invocations to run.
+create or replace function claim_next_batch(p_run_id text, p_worker_id text, p_lease_seconds int, p_batch_zones int)
+returns table(claim_id bigint, from_key text, to_key text)
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_run puzzle_runs%rowtype;
+  v_reclaim_id bigint;
+  v_from numeric;
+  v_to numeric;
+  v_chunk_size numeric;
+  v_end numeric;
+  v_total_zones numeric;
+  v_start numeric;
+  v_batch int;
+  v_attempt int;
+  v_zone_index numeric;
+begin
+  select * into v_run from puzzle_runs where id = p_run_id for update;
+  if not found or v_run.solved then
+    return;
+  end if;
+
+  select c.id into v_reclaim_id
+  from claims c
+  where c.run_id = p_run_id
+    and c.status = 'active'
+    and c.lease_expires_at < now()
+  order by c.claimed_at
+  limit 1
+  for update skip locked;
+
+  if v_reclaim_id is not null then
+    update claims
+    set claimed_by = p_worker_id,
+        claimed_at = now(),
+        lease_expires_at = now() + (p_lease_seconds || ' seconds')::interval
+    where id = v_reclaim_id
+    returning claims.from_key, claims.to_key into v_from, v_to;
+
+    return query select v_reclaim_id, v_from::text, v_to::text;
+    return;
+  end if;
+
+  v_chunk_size := v_run.chunk_size::numeric;
+  v_end := v_run.end_key::numeric;
+  v_total_zones := ceil((v_end - v_run.start_key::numeric + 1) / v_chunk_size);
+
+  -- Clamp the requested batch to the run's actual zone count - only casts
+  -- v_total_zones down to int once it's already proven smaller than
+  -- p_batch_zones (an ordinary int), so this never risks overflowing on a
+  -- puzzle-sized v_total_zones the way an unconditional cast would.
+  v_batch := p_batch_zones;
+  if v_total_zones < v_batch then
+    v_batch := greatest(v_total_zones::int, 1);
+  end if;
+
+  for v_attempt in 1..20 loop
+    v_start := floor(random() * greatest(v_total_zones - v_batch + 1, 1));
+
+    begin
+      return query
+        insert into claims (run_id, zone_index, from_key, to_key, claimed_by, lease_expires_at)
+        select
+          p_run_id,
+          gs.idx,
+          (v_run.start_key::numeric + gs.idx * v_chunk_size)::text,
+          least(v_run.start_key::numeric + gs.idx * v_chunk_size + v_chunk_size - 1, v_end)::text,
+          p_worker_id,
+          now() + (p_lease_seconds || ' seconds')::interval
+        from generate_series(v_start, v_start + v_batch - 1, 1) as gs(idx)
+        returning claims.id, claims.from_key, claims.to_key;
+      return;
+    exception when unique_violation then
+      -- some zone in this block is already claimed - try a different start
+    end;
+  end loop;
+
+  -- Same overflow guard as claim_next_chunk's own fallback, for the same
+  -- reason - only reachable here for a small/test range in the first
+  -- place, but never risk it on a puzzle-sized zone count.
+  if v_total_zones > 9000000000000000000 then
+    return;
+  end if;
+
+  while v_batch > 0 loop
+    v_zone_index := null;
+    select gs.idx into v_zone_index
+    from generate_series(0, (v_total_zones - 1)::bigint) as gs(idx)
+    where not exists (select 1 from claims c where c.run_id = p_run_id and c.zone_index = gs.idx)
+    limit 1;
+
+    exit when v_zone_index is null; -- truly nothing left
+
+    v_from := v_run.start_key::numeric + v_zone_index * v_chunk_size;
+    v_to := least(v_from + v_chunk_size - 1, v_end);
+
+    begin
+      insert into claims (run_id, zone_index, from_key, to_key, claimed_by, lease_expires_at)
+      values (p_run_id, v_zone_index, v_from::text, v_to::text, p_worker_id, now() + (p_lease_seconds || ' seconds')::interval)
+      returning id into v_reclaim_id;
+      return query select v_reclaim_id, v_from::text, v_to::text;
+      v_batch := v_batch - 1;
+    exception when unique_violation then
+      -- lost a race to someone else between the scan and the insert -
+      -- loop again and find the next gap instead
+    end;
+  end loop;
+end;
+$$;
+
+-- Batch version of complete_chunk, for a claim_next_batch result - marks
+-- every claim id in the array done in one call instead of one round trip
+-- per zone. Same claimed_by scoping/reasoning as complete_chunk.
+create or replace function complete_chunk_batch(p_claim_ids bigint[], p_worker_id text)
+returns void
+language sql
+security definer
+set search_path = public
+as $$
+  update claims set status = 'done'
+  where id = any(p_claim_ids) and claimed_by = p_worker_id and status = 'active';
+$$;
+
 -- Marks a run solved. Returns true only for the first caller to succeed,
 -- so exactly one machine's alert reads as authoritative in the rare case
 -- two machines find a match near-simultaneously.
@@ -353,6 +521,8 @@ grant execute on function ensure_run(text, text, text, text, text[]) to anon, au
 grant execute on function get_run(text) to anon, authenticated;
 grant execute on function claim_next_chunk(text, text, int) to anon, authenticated;
 grant execute on function complete_chunk(bigint, text) to anon, authenticated;
+grant execute on function claim_next_batch(text, text, int, int) to anon, authenticated;
+grant execute on function complete_chunk_batch(bigint[], text) to anon, authenticated;
 grant execute on function mark_solved(text, text) to anon, authenticated;
 grant execute on function run_progress(text) to anon, authenticated;
 grant execute on function check_in_contributor(text, text, text) to anon, authenticated;

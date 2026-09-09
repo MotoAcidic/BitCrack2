@@ -94,26 +94,18 @@ ipcMain.handle('start-search', (event, options) => {
   // own all-cores default.
   if (options.workers !== undefined) args.push('--workers', String(options.workers));
   if (options.payoutAddress) args.push('--payout-address', options.payoutAddress);
-  // No --mode flag at all - "random" mode has nothing to coordinate through
-  // a shared run (each worker would just sample independently), so it isn't
-  // supported once Supabase is configured, which this GUI always has baked
-  // in. Sequential is solve.js's own default, so there's nothing to pass.
   for (const gpuId of options.gpuDeviceIds || []) {
     args.push('--gpu-device', String(gpuId));
   }
-  if (options.gpuDeviceIds && options.gpuDeviceIds.length > 0) {
-    if (options.bitcrackPath) args.push('--bitcrack-path', options.bitcrackPath);
-    // A run's chunk size is fixed forever at creation, and the CPU-sized
-    // default (5,000,000 keys) makes a GPU zone finish in milliseconds -
-    // most GPU time then goes to claim/spawn overhead instead of actual
-    // scanning, and BitCrack's own progress line may never even print once
-    // before the zone ends (verified: this is exactly what made GPU search
-    // look completely stuck at "0 keys/sec" despite genuinely working).
-    // GPU workers get their own run (same puzzle, different label) with a
-    // chunk size actually sized for GPU throughput, so CPU workers - if
-    // also running - keep their own small, lease-friendly chunk size.
-    if (options.puzzle) args.push('--run-id', `puzzle${options.puzzle}-gpu`);
-    args.push('--chunk-size', '2000000000');
+  // No --run-id or --chunk-size override here for a GPU run - GPU workers
+  // always join the exact same run as CPU workers on the same puzzle/range
+  // and claim a BATCH of many zones per BitCrack invocation instead of
+  // needing a separate, bigger-chunked run (see bin/solve.js's GPU support
+  // section). A separate run would mean CPU and GPU pools have zero
+  // visibility into each other's completed work and could genuinely
+  // rescan the same keys - this is what rules that out entirely.
+  if (options.gpuDeviceIds && options.gpuDeviceIds.length > 0 && options.bitcrackPath) {
+    args.push('--bitcrack-path', options.bitcrackPath);
   }
 
   // Electron's own binary can run as plain Node (ELECTRON_RUN_AS_NODE=1),
