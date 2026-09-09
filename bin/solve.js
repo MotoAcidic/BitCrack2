@@ -621,7 +621,18 @@ async function main() {
     );
   }
 
-  const checkpointPath = args.checkpointPath || checkpoint.defaultPathFor(label);
+  // A random-mode run against the same --puzzle/--start/--end as a
+  // sequential one shares the exact same `label` (e.g. "puzzle74") but is
+  // an entirely different, unrelated search - sequential distributed
+  // (Supabase, no local checkpoint) can legitimately run at the same time
+  // as a standalone random search of the same puzzle (see the
+  // distributedConfig-drop above). Without this suffix, both would resolve
+  // to the identical local checkpoint filename and immediately collide the
+  // first time either fell back to a local checkpoint - exactly what
+  // happened running `--puzzle 74 --mode random` right after a `--puzzle
+  // 74` sequential checkpoint already existed on disk.
+  const checkpointLabel = args.mode === 'random' ? `${label}-random` : label;
+  const checkpointPath = args.checkpointPath || checkpoint.defaultPathFor(checkpointLabel);
   const workerIdBase = args.workerIdBase || `${os.hostname()}-${process.pid}`;
 
   let workerRanges;
